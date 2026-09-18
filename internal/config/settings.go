@@ -64,7 +64,7 @@ var Settings = []SettingDef{
 	themeSetting(),
 	keybindingSetting(),
 	boolSetting("llm_judge", "LLM judge",
-		"Have the model self-judge bash commands before showing them.", false,
+		"Have the model self-judge bash commands before showing them.", true,
 		func(cfg FileConfig) *bool { return cfg.Settings.LLMJudge },
 		func(cfg *FileConfig, v *bool) { cfg.Settings.LLMJudge = v },
 	),

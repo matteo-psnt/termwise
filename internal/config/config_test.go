@@ -264,7 +264,7 @@ func TestBoolSettingResolveAppliesDefaults(t *testing.T) {
 		key  string
 		want string
 	}{
-		{key: "llm_judge", want: "Off"},
+		{key: "llm_judge", want: "On"},
 		{key: "auto_resume", want: "Off"},
 		{key: "suggestions", want: "On"},
 	}
