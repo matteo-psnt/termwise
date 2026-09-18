@@ -65,7 +65,43 @@ func toMessageParams(msgs []provider.Message) ([]sdk.MessageParam, error) {
 		}
 		out = append(out, p)
 	}
+	markCacheBreakpoint(out)
 	return out, nil
+}
+
+// markCacheBreakpoint puts a prompt-cache breakpoint on the final content block,
+// so the next request in the agent loop reads the whole prefix — tool defs,
+// system prompt, and every message before this one — from cache instead of
+// paying full input price for it again.
+//
+// The breakpoint rides the end of the conversation rather than sitting on the
+// system block, which is the placement the Anthropic docs lead with. It has to:
+// the tool definitions and system prompt measure 3521 tokens together against
+// the live API, and Haiku 4.5 — the default model — refuses to cache a prefix
+// shorter than 4096. A system-block breakpoint would silently cache nothing at
+// all, with no error to say so. Anchored to the last message instead, it starts
+// paying as soon as the conversation itself crosses the minimum, which the first
+// real tool result does: a measured session went from no cache at all on a bare
+// question to a 9180-token read on the turn after one `ls`. Every turn writes a
+// new entry covering the turn before it, and the four-breakpoint-per-request
+// budget is never in play because there is only ever one.
+func markCacheBreakpoint(msgs []sdk.MessageParam) {
+	if len(msgs) == 0 {
+		return
+	}
+	blocks := msgs[len(msgs)-1].Content
+	if len(blocks) == 0 {
+		return
+	}
+	last := &blocks[len(blocks)-1]
+	switch {
+	case last.OfText != nil:
+		last.OfText.CacheControl = sdk.NewCacheControlEphemeralParam()
+	case last.OfToolResult != nil:
+		last.OfToolResult.CacheControl = sdk.NewCacheControlEphemeralParam()
+	case last.OfToolUse != nil:
+		last.OfToolUse.CacheControl = sdk.NewCacheControlEphemeralParam()
+	}
 }
 
 func toMessageParam(m provider.Message) (sdk.MessageParam, error) {
@@ -176,9 +212,11 @@ func fromResponse(msg *sdk.Message) *provider.CompleteResponse {
 // Used for Chat (agent) calls.
 func fromChatResponse(msg *sdk.Message) (*provider.ChatResponse, error) {
 	resp := &provider.ChatResponse{
-		StopReason:   string(msg.StopReason),
-		InputTokens:  int(msg.Usage.InputTokens),
-		OutputTokens: int(msg.Usage.OutputTokens),
+		StopReason:          string(msg.StopReason),
+		InputTokens:         int(msg.Usage.InputTokens),
+		OutputTokens:        int(msg.Usage.OutputTokens),
+		CacheReadTokens:     int(msg.Usage.CacheReadInputTokens),
+		CacheCreationTokens: int(msg.Usage.CacheCreationInputTokens),
 	}
 
 	for _, block := range msg.Content {

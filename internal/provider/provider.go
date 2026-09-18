@@ -92,6 +92,14 @@ type ChatResponse struct {
 	StopReason   string // "end_turn" or "tool_use"
 	InputTokens  int
 	OutputTokens int
+	// Prompt-cache accounting. CacheReadTokens is what the prefix cache saved on
+	// this turn. Zero is normal early on: nothing caches until the conversation
+	// passes the model's minimum cacheable prefix, which on Haiku 4.5 is 4096
+	// tokens and so takes a tool result or two to reach. CacheCreationTokens is
+	// Anthropic-only — the OpenAI-compatible providers cache server-side without
+	// being asked and report no creation count.
+	CacheReadTokens     int
+	CacheCreationTokens int
 }
 
 // ----------------------------------------------------------------------------

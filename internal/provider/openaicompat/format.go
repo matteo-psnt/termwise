@@ -133,6 +133,9 @@ func fromChatResponse(msg *openai.ChatCompletion) (*provider.ChatResponse, error
 	resp := &provider.ChatResponse{
 		InputTokens:  int(msg.Usage.PromptTokens),
 		OutputTokens: int(msg.Usage.CompletionTokens),
+		// These providers cache prefixes server-side without being asked, so
+		// there is a read count to report but never a creation count.
+		CacheReadTokens: int(msg.Usage.PromptTokensDetails.CachedTokens),
 	}
 	if len(msg.Choices) == 0 {
 		return resp, nil
