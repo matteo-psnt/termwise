@@ -3,9 +3,9 @@ package configui
 import (
 	"sort"
 
+	"github.com/matteo-psnt/termwise/internal/catalog"
 	"github.com/matteo-psnt/termwise/internal/config"
 	"github.com/matteo-psnt/termwise/internal/keybinding"
-	"github.com/matteo-psnt/termwise/internal/models"
 	"github.com/matteo-psnt/termwise/internal/provider"
 	"github.com/matteo-psnt/termwise/internal/theme"
 )
@@ -135,7 +135,7 @@ func (m *editorModel) buildRows() {
 			editorRow{kind: rowProvHeader, provider: name, hint: "enter set active" + navTail},
 			editorRow{kind: rowProvModel, provider: name, hint: "enter pick model" + navTail},
 		)
-		if models.SupportsThinking(name, m.cfg.Providers[name].Model) {
+		if md, ok := catalog.Lookup(name, m.cfg.Providers[name].Model); ok && md.SupportsEffort() {
 			m.rows = append(m.rows, editorRow{
 				kind:     rowProvEffort,
 				provider: name,

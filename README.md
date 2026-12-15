@@ -87,7 +87,7 @@ tw config
 
 First run walks you through provider, model and where the API key comes from —
 an environment variable, a command, or the system keychain. Anthropic, OpenAI,
-Groq, DeepSeek and Mistral are built in, plus **Ollama** if you'd rather nothing
+Groq and DeepSeek are built in, plus **Ollama** if you'd rather nothing
 left the machine.
 
 ---

@@ -12,7 +12,7 @@ import (
 
 	"github.com/zalando/go-keyring"
 
-	"github.com/matteo-psnt/termwise/internal/models"
+	"github.com/matteo-psnt/termwise/internal/catalog"
 	"github.com/matteo-psnt/termwise/internal/provider"
 )
 
@@ -107,7 +107,7 @@ func ZeroConfigDefaults() (FileConfig, bool) {
 				info.Name: {
 					Auth:   "env",
 					EnvVar: info.DefaultEnvVar,
-					Model:  models.DefaultModel(info.Name),
+					Model:  catalog.DefaultModel(info.Name),
 				},
 			},
 		}, true

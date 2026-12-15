@@ -9,8 +9,8 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/matteo-psnt/termwise/internal/catalog"
 	"github.com/matteo-psnt/termwise/internal/config"
-	"github.com/matteo-psnt/termwise/internal/models"
 	"github.com/matteo-psnt/termwise/internal/theme"
 )
 
@@ -193,7 +193,7 @@ func effortArgOptions(_ Model) []string {
 }
 
 func runEffort(m Model, args []string) (tea.Model, tea.Cmd) {
-	if !models.SupportsThinking(m.providerName, m.modelID) {
+	if md, ok := catalog.Lookup(m.providerName, m.modelID); !ok || !md.SupportsEffort() {
 		name := m.modelShortName()
 		m.appendThreadEntries(ErrorEntry{
 			Content: "Reasoning effort isn't supported by " + name + " — pick a thinking-capable model with /model.",
@@ -229,7 +229,7 @@ func runEffort(m Model, args []string) (tea.Model, tea.Cmd) {
 // on cursor move, and again with the prior value on cancel to revert. An empty
 // or unrecognized value is treated as the default (stored as "").
 func previewEffort(m Model, value string) Model {
-	if !models.SupportsThinking(m.providerName, m.modelID) {
+	if md, ok := catalog.Lookup(m.providerName, m.modelID); !ok || !md.SupportsEffort() {
 		return m
 	}
 	level := normalizeEffortInput(value)
@@ -291,11 +291,7 @@ func configuredModelOptions(m Model) []slashOption {
 
 	var out []slashOption
 	for _, p := range providerOrder {
-		pd, ok := models.Provider(p)
-		if !ok {
-			continue
-		}
-		for _, md := range pd.Models {
+		for _, md := range catalog.Models(p) {
 			label := md.Name
 			if label == "" {
 				label = md.ID
@@ -338,7 +334,7 @@ func runModel(m Model, args []string) (tea.Model, tea.Cmd) {
 		m.refreshViewport()
 		return m, nil
 	}
-	if models.Find(providerName, modelID) == nil {
+	if _, ok := catalog.Lookup(providerName, modelID); !ok {
 		m.appendThreadEntries(ErrorEntry{Content: "Unknown model '" + args[0] + "'"})
 		m.refreshViewport()
 		return m, nil
@@ -362,15 +358,15 @@ func previewModel(m Model, value string) Model {
 	if !ok || providerName == "" || modelID == "" {
 		return m
 	}
-	md := models.Find(providerName, modelID)
-	if md == nil {
+	md, ok := catalog.Lookup(providerName, modelID)
+	if !ok {
 		return m
 	}
 	m.providerName = providerName
 	m.modelID = modelID
 	m.contextWindow = 32_000
-	if md.Context > 0 {
-		m.contextWindow = md.Context
+	if md.ContextWindow > 0 {
+		m.contextWindow = md.ContextWindow
 	}
 	return m
 }

@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/matteo-psnt/termwise/internal/models"
+	"github.com/matteo-psnt/termwise/internal/catalog"
 	"github.com/matteo-psnt/termwise/internal/theme"
 )
 
@@ -181,10 +181,12 @@ var EffortLevels = []string{"low", "medium", "high"}
 const DefaultEffort = "medium"
 
 // EffectiveEffort returns the effort to send for a model on a given provider:
-// the configured value, or DefaultEffort for thinking-capable models, or empty
-// for models without thinking support.
+// the configured value, or DefaultEffort for models that take an effort level,
+// or empty for the rest. A model can reason without taking an effort level —
+// Haiku 4.5 takes a token budget — and those get no effort here until the
+// provider layer can send a budget.
 func EffectiveEffort(provider, modelID, configured string) string {
-	if !models.SupportsThinking(provider, modelID) {
+	if md, ok := catalog.Lookup(provider, modelID); !ok || !md.SupportsEffort() {
 		return ""
 	}
 	if configured != "" {

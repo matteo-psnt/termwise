@@ -364,7 +364,6 @@ func TestZeroConfigDefaultsFindsLaterProvider(t *testing.T) {
 		"ANTHROPIC_API_KEY",
 		"OPENAI_API_KEY",
 		"DEEPSEEK_API_KEY",
-		"MISTRAL_API_KEY",
 	} {
 		mustUnsetenv(t, envVar)
 	}
@@ -380,7 +379,7 @@ func TestZeroConfigDefaultsFindsLaterProvider(t *testing.T) {
 func TestZeroConfigDefaultsNoneSetReturnsFalse(t *testing.T) {
 	for _, v := range []string{
 		"ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GROQ_API_KEY",
-		"DEEPSEEK_API_KEY", "MISTRAL_API_KEY",
+		"DEEPSEEK_API_KEY",
 	} {
 		mustUnsetenv(t, v)
 	}

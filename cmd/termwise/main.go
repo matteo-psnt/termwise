@@ -7,6 +7,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/matteo-psnt/termwise/internal/catalog"
 	"github.com/matteo-psnt/termwise/internal/cliname"
 	"github.com/matteo-psnt/termwise/internal/config"
 	"github.com/matteo-psnt/termwise/internal/provider"
@@ -72,6 +73,10 @@ func main() {
 	root.AddCommand(explainCmd)
 	root.AddCommand(initCmd)
 	root.AddCommand(configCmd)
+
+	// Model metadata refreshes from catwalk in the background when the cache is
+	// over a day old; nothing waits on it.
+	catalog.RefreshInBackground()
 
 	if err := root.Execute(); err != nil {
 		fmt.Fprintf(os.Stderr, "%s: %s\n", cliname.Name(), err)

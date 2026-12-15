@@ -15,10 +15,10 @@ import (
 	"charm.land/bubbles/v2/textarea"
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/matteo-psnt/termwise/internal/catalog"
 	"github.com/matteo-psnt/termwise/internal/config"
 	"github.com/matteo-psnt/termwise/internal/history"
 	"github.com/matteo-psnt/termwise/internal/keybinding"
-	"github.com/matteo-psnt/termwise/internal/models"
 	"github.com/matteo-psnt/termwise/internal/provider"
 	"github.com/matteo-psnt/termwise/internal/theme"
 )
@@ -121,8 +121,8 @@ func newModel(cfg modelConfig) Model {
 	sp.Spinner = spinner.Dot
 
 	contextWindow := 32_000
-	if md := models.Find(cfg.providerName, cfg.modelID); md != nil && md.Context > 0 {
-		contextWindow = md.Context
+	if md, ok := catalog.Lookup(cfg.providerName, cfg.modelID); ok && md.ContextWindow > 0 {
+		contextWindow = md.ContextWindow
 	}
 
 	ctx, cancel := newGenerationContext()
@@ -367,8 +367,8 @@ func (m *Model) applyModel(providerName, modelID string) error {
 	m.modelID = modelID
 	m.effort = pc.Effort
 	m.contextWindow = 32_000
-	if md := models.Find(providerName, modelID); md != nil && md.Context > 0 {
-		m.contextWindow = md.Context
+	if md, ok := catalog.Lookup(providerName, modelID); ok && md.ContextWindow > 0 {
+		m.contextWindow = md.ContextWindow
 	}
 	return nil
 }
@@ -478,8 +478,8 @@ func workDirBasename() string {
 }
 
 func (m Model) modelShortName() string {
-	md := models.Find(m.providerName, m.modelID)
-	if md == nil {
+	md, ok := catalog.Lookup(m.providerName, m.modelID)
+	if !ok {
 		return m.modelID
 	}
 	return strings.TrimPrefix(md.Name, "Claude ")
