@@ -113,7 +113,20 @@ func Models(providerName string) []Model {
 // DefaultModel returns the provider's default model ID, or "" if unknown.
 // termwise is a quick helper, so this is catwalk's default small model.
 func DefaultModel(providerName string) string {
-	return data()[providerName].defaultModel
+	p := data()[providerName]
+	if id, ok := defaultOverrides[providerName]; ok {
+		if _, known := p.byID[id]; known {
+			return id
+		}
+	}
+	return p.defaultModel
+}
+
+// defaultOverrides replaces catwalk's default small model where termwise has
+// measured a better one. Haiku 5.5 at medium effort beat Haiku 4.5 on real
+// prompts at about a tenth of the cost (docs/research, 2026-12-14).
+var defaultOverrides = map[string]string{
+	"anthropic": "claude-haiku-5-5",
 }
 
 func index(providers []catwalk.Provider) map[string]provider {

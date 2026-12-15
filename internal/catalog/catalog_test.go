@@ -181,3 +181,9 @@ func TestRefreshNotModifiedKeepsCache(t *testing.T) {
 		t.Error("304 should rewrite the file so its mtime marks the check")
 	}
 }
+
+func TestAnthropicDefaultIsHaiku55(t *testing.T) {
+	if got := DefaultModel("anthropic"); got != "claude-haiku-5-5" {
+		t.Errorf("DefaultModel(anthropic) = %q", got)
+	}
+}
