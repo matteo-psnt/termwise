@@ -115,6 +115,9 @@ func (s *Session) run(ctx context.Context, prompt string, ch chan<- Event) {
 		fantasy.WithSystemPrompt(cfg.System),
 		fantasy.WithTools(rs.tools()...),
 	}
+	if opts.MaxRetries != nil {
+		agentOpts = append(agentOpts, fantasy.WithMaxRetries(*opts.MaxRetries))
+	}
 	if opts.MaxOutputTokens > 0 {
 		agentOpts = append(agentOpts, fantasy.WithMaxOutputTokens(opts.MaxOutputTokens))
 	}

@@ -720,3 +720,13 @@ func uuidV4() (string, error) {
 	b[8] = b[8]&0x3f | 0x80
 	return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:16]), nil
 }
+
+// ConfigDir is where termwise keeps its config, and so the ChatGPT profile
+// and refresh lock: ~/.config/termwise.
+func ConfigDir() (string, error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(home, ".config", "termwise"), nil
+}

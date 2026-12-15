@@ -94,6 +94,9 @@ func replace(providers []catwalk.Provider) {
 // Lookup returns the metadata for a model, or false when the catalog does not
 // know the provider or the model.
 func Lookup(providerName, modelID string) (Model, bool) {
+	if same, ok := sameModels[providerName]; ok {
+		providerName = same
+	}
 	p, ok := data()[providerName]
 	if !ok {
 		return Model{}, false
@@ -120,6 +123,12 @@ func DefaultModel(providerName string) string {
 		}
 	}
 	return p.defaultModel
+}
+
+// sameModels maps providers that serve another catalog provider's models
+// under the same IDs, for metadata. The ChatGPT plan serves OpenAI's models.
+var sameModels = map[string]string{
+	"chatgpt": "openai",
 }
 
 // defaultOverrides replaces catwalk's default small model where termwise has

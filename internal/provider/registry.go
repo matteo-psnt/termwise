@@ -12,6 +12,8 @@ import (
 type CallOptions struct {
 	ProviderOptions fantasy.ProviderOptions
 	MaxOutputTokens int64
+	// MaxRetries overrides fantasy's retry count (3) when set.
+	MaxRetries *int
 }
 
 // Info is a registered built-in provider. Carries display metadata plus the
