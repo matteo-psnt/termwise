@@ -10,6 +10,9 @@ import (
 	"github.com/matteo-psnt/termwise/internal/provider"
 )
 
+// interruptedNote follows a prompt whose run was cancelled.
+const interruptedNote = "[The user interrupted this request. Do not continue it unless asked again.]"
+
 // SessionConfig is everything a Session needs to talk to a model.
 type SessionConfig struct {
 	Model         fantasy.LanguageModel
@@ -179,6 +182,12 @@ func (s *Session) run(ctx context.Context, prompt string, ch chan<- Event) {
 	})
 	if err != nil {
 		if errors.Is(err, context.Canceled) || ctx.Err() != nil {
+			// The prompt stays in the history with no reply. Without a note
+			// the model reads it as still open and answers it alongside the
+			// next prompt.
+			s.mu.Lock()
+			s.history = append(s.history, fantasy.NewUserMessage(interruptedNote))
+			s.mu.Unlock()
 			return
 		}
 		emit(Failed{Err: provider.MapError(err)})

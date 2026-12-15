@@ -62,9 +62,18 @@ func (m Model) renderedView() string {
 			bottom = m.renderSlashDropdown(matches, cursor)
 		}
 	}
+	// The viewport's height depends on the state (see viewportDims); size a
+	// copy for this frame rather than tracking every state change.
+	vp := m.vp
+	if _, h := m.viewportDims(); vp.Height() != h {
+		vp.SetHeight(h)
+		if !m.userScrolled {
+			vp.GotoBottom()
+		}
+	}
 	return lipgloss.JoinVertical(lipgloss.Left,
 		m.renderHeader(m.width),
-		m.vp.View(),
+		vp.View(),
 		inputSection,
 		bottom,
 	)
@@ -206,8 +215,11 @@ func (m Model) renderHelpOverlay() string {
 // renderStatusLine renders a one-line status bar below the input separator:
 //
 //	termwise · Sonnet 4.6 [med] · 1,243 tok                  Esc again to clear
+//
+// The token count is the conversation's size as the provider last counted
+// it, which is what fills the context window.
 func (m Model) renderStatusLine() string {
-	tokens := formatTokens(m.inputTokens + m.outputTokens)
+	tokens := formatTokens(m.contextTokens)
 	modelPart := m.modelShortName()
 	if eff := m.effectiveEffort(); eff != "" {
 		modelPart += " [" + effortLabel(eff) + "]"

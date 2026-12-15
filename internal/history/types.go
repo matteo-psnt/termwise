@@ -3,17 +3,17 @@ package history
 import (
 	"time"
 
-	"github.com/matteo-psnt/termwise/internal/provider"
+	"charm.land/fantasy"
 )
 
 // Session is the full persistent state of one agent conversation.
 type Session struct {
-	ID           string             `json:"id"`
-	ProviderName string             `json:"provider_name"`
-	ModelID      string             `json:"model_id"`
-	Messages     []provider.Message `json:"messages"`
-	Thread       []SerializedEntry  `json:"thread"`
-	SavedAt      time.Time          `json:"saved_at"`
+	ID           string            `json:"id"`
+	ProviderName string            `json:"provider_name"`
+	ModelID      string            `json:"model_id"`
+	Messages     []fantasy.Message `json:"messages"`
+	Thread       []SerializedEntry `json:"thread"`
+	SavedAt      time.Time         `json:"saved_at"`
 }
 
 // SerializedEntry is a JSON-serializable form of a ThreadEntry.
@@ -29,6 +29,7 @@ type SerializedEntry struct {
 const (
 	EntryTypeUser       = "user"
 	EntryTypeAssistant  = "assistant"
+	EntryTypeThinking   = "thinking"
 	EntryTypeToolCall   = "tool_call"
 	EntryTypeToolResult = "tool_result"
 	EntryTypeCommand    = "command"

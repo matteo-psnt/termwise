@@ -34,6 +34,9 @@ func (m Model) inputRowHeight() int {
 	case stateIdle:
 		// The idle prompt is a textarea that grows with multi-line input.
 		return strings.Count(idleMode{}.renderInputRow(m, 0), "\n") + 1
+	case stateThinking, stateJudging:
+		// The status row, then the live input.
+		return strings.Count(idleMode{}.renderInputRow(m, 0), "\n") + 2
 	}
 	return 1
 }
@@ -62,13 +65,19 @@ func (m Model) viewportDims() (width, height int) {
 		h = m.height
 	}
 	innerH := max(h-5, 3) // header(1) + sep(1) + input(1) + sep(1) + status(1)
+	// While a turn runs the input area holds the status row as well as the
+	// prompt, so the thread gives up a line rather than the header scrolling
+	// off the top.
+	if m.state == stateThinking || m.state == stateJudging {
+		innerH = max(innerH-1, 3)
+	}
 	return innerW, innerH
 }
 
 // refreshViewport re-renders the thread, updates viewport content, and
 // re-indexes URL positions for click-to-open handling.
 func (m *Model) refreshViewport() {
-	content := m.renderer.RenderThread(m.thread)
+	content := m.renderer.RenderThread(m.thread, m.renderCache)
 	if content == "" {
 		content = m.emptyStateHint()
 	}

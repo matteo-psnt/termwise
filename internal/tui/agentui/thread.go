@@ -6,6 +6,7 @@ import (
 
 	"charm.land/glamour/v2"
 	"charm.land/glamour/v2/styles"
+	"charm.land/lipgloss/v2"
 
 	"github.com/matteo-psnt/termwise/internal/theme"
 )
@@ -16,6 +17,9 @@ import (
 type Renderer struct {
 	styles  Styles
 	glamour *glamour.TermRenderer
+	// width is the wrap width for text glamour does not render (thinking).
+	// Zero means do not wrap.
+	width int
 }
 
 func newRenderer(hasDarkBg bool, palette theme.Palette, width int) Renderer {
@@ -46,22 +50,60 @@ func newRenderer(hasDarkBg bool, palette theme.Palette, width int) Renderer {
 	return Renderer{
 		styles:  newStyles(hasDarkBg, palette),
 		glamour: gr,
+		width:   width,
 	}
 }
 
-// RenderThread renders all thread entries joined by newlines.
-func (r Renderer) RenderThread(entries []ThreadEntry) string {
+// RenderThread renders all thread entries joined by newlines. With a cache,
+// an entry that has not changed since the last call with the same renderer
+// is not rendered again: markdown rendering is the slow part of a refresh,
+// and a streamed reply refreshes many times a second.
+func (r Renderer) RenderThread(entries []ThreadEntry, cache *renderCache) string {
 	if len(entries) == 0 {
 		return ""
+	}
+	if cache != nil && cache.glamour != r.glamour {
+		*cache = renderCache{glamour: r.glamour}
 	}
 	var b strings.Builder
 	for i, e := range entries {
 		if i > 0 {
 			b.WriteString("\n")
 		}
-		b.WriteString(e.render(r))
+		b.WriteString(cache.render(r, i, e))
+	}
+	if cache != nil && len(cache.entries) > len(entries) {
+		cache.entries = cache.entries[:len(entries)]
 	}
 	return b.String()
+}
+
+// renderCache holds the last rendered text of each thread entry by position.
+// It belongs to one renderer: a new renderer (resize, theme) clears it.
+type renderCache struct {
+	glamour *glamour.TermRenderer
+	entries []cachedEntry
+}
+
+type cachedEntry struct {
+	entry ThreadEntry
+	out   string
+}
+
+func (c *renderCache) render(r Renderer, i int, e ThreadEntry) string {
+	if c == nil {
+		return e.render(r)
+	}
+	if i < len(c.entries) && c.entries[i].entry == e {
+		return c.entries[i].out
+	}
+	out := e.render(r)
+	if i < len(c.entries) {
+		c.entries[i] = cachedEntry{entry: e, out: out}
+	} else {
+		c.entries = append(c.entries, cachedEntry{entry: e, out: out})
+	}
+	return out
 }
 
 // ThreadEntry is any displayable item in the conversation thread.
@@ -90,6 +132,33 @@ func (e AssistantEntry) render(r Renderer) string {
 	return r.styles.TWSymbol.Render("◆ ") + hangingIndent(text, 2)
 }
 
+// ThinkingEntry is the model's reasoning, shown dimmed and cut to its last
+// few lines: it explains a turn but is not the answer.
+type ThinkingEntry struct{ Content string }
+
+func (e ThinkingEntry) render(r Renderer) string {
+	text := strings.TrimSpace(e.Content)
+	if text == "" {
+		return r.styles.ActionHints.Render("✻ thinking…")
+	}
+	if r.width > 0 {
+		text = lipgloss.Wrap(text, r.width, "")
+	}
+	lines := strings.Split(text, "\n")
+	hidden := 0
+	if len(lines) > maxDisplayLines {
+		hidden = len(lines) - maxDisplayLines
+		lines = lines[hidden:]
+	}
+	var b strings.Builder
+	b.WriteString(r.styles.ActionHints.Render("✻ "))
+	if hidden > 0 {
+		b.WriteString(r.styles.ActionHints.Render(fmt.Sprintf("… %d earlier lines", hidden)) + "\n  ")
+	}
+	b.WriteString(r.styles.ActionHints.Render(hangingIndent(strings.Join(lines, "\n"), 2)))
+	return b.String()
+}
+
 // Tool call/result visual conventions:
 //
 //	⏺ bash(ls -la)
@@ -110,6 +179,7 @@ const (
 
 // ToolCallEntry shows a tool being invoked.
 type ToolCallEntry struct {
+	ID     string // the call's ID, so its result can be placed under it
 	Name   string // e.g. "bash"
 	Detail string // e.g. the command or path
 }

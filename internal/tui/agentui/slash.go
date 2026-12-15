@@ -381,10 +381,9 @@ func runConfig(m Model, _ []string) (tea.Model, tea.Cmd) {
 
 func runClear(m Model, _ []string) (tea.Model, tea.Cmd) {
 	m.thread = nil
-	m.messages = nil
+	m.session.SetHistory(nil)
 	m.stdin = ""
-	m.inputTokens = 0
-	m.outputTokens = 0
+	m.contextTokens = 0
 	m.histIdx = -1
 	m.histDraft = ""
 	m.clearSuggestion()

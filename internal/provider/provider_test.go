@@ -5,6 +5,8 @@ import (
 	"errors"
 	"strings"
 	"testing"
+
+	"charm.land/fantasy"
 )
 
 // The registry is package-global and Register is init-time-only in production,
@@ -16,11 +18,22 @@ func withEmptyRegistry(t *testing.T) {
 	t.Cleanup(func() { registry, order = savedRegistry, savedOrder })
 }
 
-func stubFactory(Config) (AgentClient, error) { return nil, nil }
+func stubModel(Config) (fantasy.LanguageModel, error) { return nil, nil }
+
+func stubList(context.Context, Config) ([]Model, error) { return nil, nil }
+
+// stub returns a registrable Info with the required hooks filled in.
+func stub(info Info) Info {
+	if info.NewModel == nil {
+		info.NewModel = stubModel
+	}
+	info.ListModels = stubList
+	return info
+}
 
 func TestRegisterAndLookup(t *testing.T) {
 	withEmptyRegistry(t)
-	Register(Info{Name: "alpha", DisplayName: "Alpha", DefaultEnvVar: "ALPHA_KEY", Factory: stubFactory})
+	Register(stub(Info{Name: "alpha", DisplayName: "Alpha", DefaultEnvVar: "ALPHA_KEY"}))
 
 	info, ok := Lookup("alpha")
 	if !ok {
@@ -40,7 +53,7 @@ func TestRegisterAndLookup(t *testing.T) {
 func TestCatalogAndNamesPreserveRegistrationOrder(t *testing.T) {
 	withEmptyRegistry(t)
 	for _, name := range []string{"gamma", "alpha", "beta"} {
-		Register(Info{Name: name, Factory: stubFactory})
+		Register(stub(Info{Name: name}))
 	}
 
 	want := []string{"gamma", "alpha", "beta"}
@@ -70,8 +83,8 @@ func TestCatalogAndNamesPreserveRegistrationOrder(t *testing.T) {
 // must not reorder the registry for everyone else.
 func TestNamesAndCatalogReturnCopies(t *testing.T) {
 	withEmptyRegistry(t)
-	Register(Info{Name: "alpha", Factory: stubFactory})
-	Register(Info{Name: "beta", Factory: stubFactory})
+	Register(stub(Info{Name: "alpha"}))
+	Register(stub(Info{Name: "beta"}))
 
 	Names()[0] = "clobbered"
 	Catalog()[0].Name = "clobbered"
@@ -86,8 +99,8 @@ func TestNamesAndCatalogReturnCopies(t *testing.T) {
 
 func TestHasNoAuth(t *testing.T) {
 	withEmptyRegistry(t)
-	Register(Info{Name: "ollama", NoAuth: true, Factory: stubFactory})
-	Register(Info{Name: "anthropic", DefaultEnvVar: "ANTHROPIC_API_KEY", Factory: stubFactory})
+	Register(stub(Info{Name: "ollama", NoAuth: true}))
+	Register(stub(Info{Name: "anthropic", DefaultEnvVar: "ANTHROPIC_API_KEY"}))
 
 	if !HasNoAuth("ollama") {
 		t.Error("ollama should report as needing no auth")
@@ -108,8 +121,8 @@ func TestRegisterPanics(t *testing.T) {
 		name string
 		info Info
 	}{
-		{name: "no name", info: Info{Factory: stubFactory}},
-		{name: "no factory", info: Info{Name: "alpha"}},
+		{name: "no name", info: stub(Info{})},
+		{name: "no hooks", info: Info{Name: "alpha"}},
 	}
 
 	for _, tt := range tests {
@@ -126,27 +139,27 @@ func TestRegisterPanics(t *testing.T) {
 
 	t.Run("duplicate", func(t *testing.T) {
 		withEmptyRegistry(t)
-		Register(Info{Name: "alpha", Factory: stubFactory})
+		Register(stub(Info{Name: "alpha"}))
 		defer func() {
 			if recover() == nil {
 				t.Error("expected a panic on duplicate registration, got none")
 			}
 		}()
-		Register(Info{Name: "alpha", Factory: stubFactory})
+		Register(stub(Info{Name: "alpha"}))
 	})
 }
 
-func TestNewClientCallsTheRegisteredFactory(t *testing.T) {
+func TestNewModelCallsTheRegisteredFactory(t *testing.T) {
 	withEmptyRegistry(t)
 
 	var gotCfg Config
-	Register(Info{Name: "alpha", Factory: func(cfg Config) (AgentClient, error) {
+	Register(stub(Info{Name: "alpha", NewModel: func(cfg Config) (fantasy.LanguageModel, error) {
 		gotCfg = cfg
 		return nil, nil
-	}})
+	}}))
 
-	if _, err := NewClient("alpha", Config{APIKey: "k", Model: "m", BaseURL: "u"}); err != nil {
-		t.Fatalf("NewClient: %v", err)
+	if _, err := NewModel("alpha", Config{APIKey: "k", Model: "m", BaseURL: "u"}); err != nil {
+		t.Fatalf("NewModel: %v", err)
 	}
 	if gotCfg.APIKey != "k" || gotCfg.Model != "m" || gotCfg.BaseURL != "u" {
 		t.Errorf("factory got %+v, want the config passed through", gotCfg)
@@ -155,11 +168,11 @@ func TestNewClientCallsTheRegisteredFactory(t *testing.T) {
 
 // The error for an unknown provider lists what is registered — that list is the
 // only hint a user gets after a typo in config.toml.
-func TestNewClientUnknownProviderNamesTheAlternatives(t *testing.T) {
+func TestNewModelUnknownProviderNamesTheAlternatives(t *testing.T) {
 	withEmptyRegistry(t)
-	Register(Info{Name: "anthropic", Factory: stubFactory})
+	Register(stub(Info{Name: "anthropic"}))
 
-	_, err := NewClient("anthropik", Config{})
+	_, err := NewModel("anthropik", Config{})
 	if err == nil {
 		t.Fatal("expected an error for an unknown provider, got nil")
 	}
@@ -168,12 +181,12 @@ func TestNewClientUnknownProviderNamesTheAlternatives(t *testing.T) {
 	}
 }
 
-func TestNewClientPropagatesFactoryError(t *testing.T) {
+func TestNewModelPropagatesFactoryError(t *testing.T) {
 	withEmptyRegistry(t)
 	wantErr := errors.New("bad key")
-	Register(Info{Name: "alpha", Factory: func(Config) (AgentClient, error) { return nil, wantErr }})
+	Register(stub(Info{Name: "alpha", NewModel: func(Config) (fantasy.LanguageModel, error) { return nil, wantErr }}))
 
-	if _, err := NewClient("alpha", Config{}); !errors.Is(err, wantErr) {
+	if _, err := NewModel("alpha", Config{}); !errors.Is(err, wantErr) {
 		t.Errorf("err = %v, want it to wrap %v", err, wantErr)
 	}
 }
@@ -213,25 +226,3 @@ func TestErrorUnwrapsToTheCause(t *testing.T) {
 		t.Errorf("errors.As did not recover the kind, got %+v", provErr)
 	}
 }
-
-// AgentClient must remain assignable to Client — the config layer stores the
-// broader interface and narrows to it.
-func TestAgentClientSatisfiesClient(t *testing.T) {
-	var agent AgentClient = stubAgentClient{}
-	var client Client = agent
-	if client.Name() != "stub" {
-		t.Errorf("Name() = %q, want %q", client.Name(), "stub")
-	}
-}
-
-type stubAgentClient struct{}
-
-func (stubAgentClient) Name() string { return "stub" }
-
-func (stubAgentClient) ListModels(context.Context) ([]Model, error) { return nil, nil }
-
-func (stubAgentClient) Complete(context.Context, CompleteRequest) (*CompleteResponse, error) {
-	return nil, nil
-}
-
-func (stubAgentClient) Chat(context.Context, ChatRequest) (*ChatResponse, error) { return nil, nil }

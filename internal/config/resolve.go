@@ -117,16 +117,6 @@ func ZeroConfigDefaults() (FileConfig, bool) {
 	return FileConfig{}, false
 }
 
-// NewClientFromResolved constructs a provider client from a ResolvedConfig.
-// Auth credentials must already be resolved in rc.
-func NewClientFromResolved(rc ResolvedConfig) (provider.AgentClient, error) {
-	return provider.NewClient(rc.ProviderName, provider.Config{
-		APIKey:  rc.APIKey,
-		Model:   rc.Model,
-		BaseURL: rc.BaseURL,
-	})
-}
-
 // NewModelFromResolved builds the fantasy language model for a resolved config.
 func NewModelFromResolved(rc ResolvedConfig) (fantasy.LanguageModel, error) {
 	return provider.NewModel(rc.ProviderName, provider.Config{

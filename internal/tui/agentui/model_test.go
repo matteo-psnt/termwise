@@ -10,48 +10,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/matteo-psnt/termwise/internal/agent"
-	"github.com/matteo-psnt/termwise/internal/provider"
 )
-
-func TestTrimContextDropsOldToolResultsFirst(t *testing.T) {
-	large := strings.Repeat("x", 2_000)
-	messages := []provider.Message{
-		{
-			Role: "user",
-			ToolResults: []provider.ToolResult{
-				{ToolCallID: "1", Content: large},
-				{ToolCallID: "2", Content: large},
-			},
-		},
-		{
-			Role:    "assistant",
-			Content: "keep assistant text",
-		},
-	}
-
-	trimmed := trimContext(messages, 2_000)
-	if got := trimmed[0].ToolResults[0].Content; !strings.Contains(got, "result dropped") {
-		t.Fatalf("expected oldest tool result to be dropped, got %q", got)
-	}
-	if got := trimmed[0].ToolResults[1].Content; strings.Contains(got, "result dropped") {
-		t.Fatalf("expected trimming to stop after the oldest result, got %q", got)
-	}
-	if trimmed[1].Content != "keep assistant text" {
-		t.Fatalf("expected assistant text to be preserved, got %q", trimmed[1].Content)
-	}
-}
-
-func TestTrimContextLeavesMessagesWithinLimitUntouched(t *testing.T) {
-	messages := []provider.Message{
-		{Role: "user", Content: "short"},
-		{Role: "assistant", Content: "also short"},
-	}
-
-	trimmed := trimContext(messages, 10_000)
-	if trimmed[0].Content != "short" || trimmed[1].Content != "also short" {
-		t.Fatalf("expected messages to remain unchanged, got %#v", trimmed)
-	}
-}
 
 func TestHandleThinkingKeyEscInterruptsRequest(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
@@ -88,71 +47,53 @@ func TestHandleThinkingKeyEscInterruptsRequest(t *testing.T) {
 	}
 }
 
-func TestHandleResponseEventIgnoresStaleResponse(t *testing.T) {
-	m := Model{
-		shell: shell{
-			activeGeneration: 2,
-			vp:               viewport.New(viewport.WithWidth(80), viewport.WithHeight(10)),
-		},
-		state: stateIdle,
-	}
+func TestStaleEventsAreIgnored(t *testing.T) {
+	m := newEventTestModel(t)
+	m.activeGeneration = 2
 
 	gotModel, _ := m.handleGenerationMsg(generationMsg{
 		generation: 1,
-		msg:        agent.ResponseEvent{Resp: &provider.ChatResponse{Content: "stale"}},
+		msg:        eventsMsg{events: []agent.Event{agent.TextDelta{Text: "stale"}, agent.ToolStart{ID: "1", Name: "bash"}}},
 	})
 	got := gotModel.(Model)
 
 	if len(got.thread) != 0 {
-		t.Fatalf("expected no error thread entry, got %#v", got.thread)
+		t.Fatalf("expected stale events to be ignored, got %#v", got.thread)
 	}
 	if got.activeGeneration != 2 {
 		t.Fatalf("expected active generation to remain unchanged, got %d", got.activeGeneration)
 	}
 }
 
-func TestHandleResponseEventIgnoresCanceledActiveRequest(t *testing.T) {
-	m := Model{
-		shell: shell{
-			activeGeneration: 3,
-			vp:               viewport.New(viewport.WithWidth(80), viewport.WithHeight(10)),
-		},
-		state: stateThinking,
-	}
+// A run whose channel closes without Done or Failed must not leave the
+// spinner running.
+func TestSilentCloseReturnsToIdle(t *testing.T) {
+	m := newEventTestModel(t)
+	m.activeGeneration = 3
+	m.events = make(chan agent.Event)
+	m.state = stateThinking
 
-	gotModel, _ := m.handleGenerationMsg(generationMsg{
-		generation: 3,
-		msg:        agent.ResponseEvent{Err: context.Canceled},
-	})
+	gotModel, _ := m.handleGenerationMsg(generationMsg{generation: 3, msg: eventsMsg{closed: true}})
 	got := gotModel.(Model)
 
-	if got.activeGeneration != 0 {
-		t.Fatalf("expected active generation to be cleared, got %d", got.activeGeneration)
-	}
-	if len(got.thread) != 0 {
-		t.Fatalf("expected no thread entry, got %#v", got.thread)
+	if got.state != stateIdle || got.activeGeneration != 0 {
+		t.Fatalf("state=%v generation=%d", got.state, got.activeGeneration)
 	}
 }
 
-func TestHandleToolExecutedEventIgnoresStaleGeneration(t *testing.T) {
-	m := Model{
-		shell: shell{
-			activeGeneration: 2,
-			vp:               viewport.New(viewport.WithWidth(80), viewport.WithHeight(10)),
-		},
+func TestTextDeltasStreamIntoOneEntry(t *testing.T) {
+	m := applyAll(newEventTestModel(t),
+		agent.ThinkingDelta{Text: "let me "}, agent.ThinkingDelta{Text: "check"}, agent.ThinkingDone{},
+		agent.TextDelta{Text: "Hello"}, agent.TextDelta{Text: ", world"},
+	)
+	if len(m.thread) != 2 {
+		t.Fatalf("thread = %#v", m.thread)
 	}
-
-	gotModel, _ := m.handleGenerationMsg(generationMsg{
-		generation: 1,
-		msg: agent.ToolExecutedEvent{
-			ToolCall: provider.ToolCall{Name: "bash", Input: map[string]any{"command": "echo stale"}},
-			Result:   provider.ToolResult{ToolCallID: "1", Content: "stale"},
-		},
-	})
-	got := gotModel.(Model)
-
-	if len(got.thread) != 0 {
-		t.Fatalf("expected stale tool result to be ignored, got %#v", got.thread)
+	if e, ok := m.thread[0].(ThinkingEntry); !ok || e.Content != "let me check" {
+		t.Errorf("thinking = %#v", m.thread[0])
+	}
+	if e, ok := m.thread[1].(AssistantEntry); !ok || e.Content != "Hello, world" {
+		t.Errorf("reply = %#v", m.thread[1])
 	}
 }
 
@@ -162,7 +103,7 @@ func TestHandleInitialPromptSubmitsPrompt(t *testing.T) {
 	suggestionCtx, suggestionCancel := context.WithCancel(context.Background())
 	defer suggestionCancel()
 
-	m := Model{
+	m := withSession(t, Model{
 		shell: shell{
 			ctx:              ctx,
 			cancel:           cancel,
@@ -173,7 +114,7 @@ func TestHandleInitialPromptSubmitsPrompt(t *testing.T) {
 			contextWindow:    32_000,
 		},
 		state: stateIdle,
-	}
+	})
 
 	gotModel, _ := m.handleInitialPrompt("inspect the repo")
 	got := gotModel.(Model)
@@ -190,8 +131,8 @@ func TestHandleInitialPromptSubmitsPrompt(t *testing.T) {
 	if entry, ok := got.thread[0].(UserEntry); !ok || entry.Content != "inspect the repo" {
 		t.Fatalf("expected user entry with prefill, got %#v", got.thread[0])
 	}
-	if len(got.messages) != 1 || got.messages[0].Content != "inspect the repo" {
-		t.Fatalf("expected one user message, got %#v", got.messages)
+	if got.turnPrompt != "inspect the repo" {
+		t.Fatalf("expected the prompt to be sent, got %q", got.turnPrompt)
 	}
 }
 
@@ -249,21 +190,11 @@ func TestShouldFilterSuggestion(t *testing.T) {
 	}
 }
 
-func TestHandleRespondEventStoresShellCommand(t *testing.T) {
-	m := Model{
-		shell: shell{
-			vp: viewport.New(viewport.WithWidth(80), viewport.WithHeight(10)),
-		},
-		state: stateThinking,
-	}
+func TestProposalStoresShellCommand(t *testing.T) {
+	m := applyAll(newEventTestModel(t), agent.Done{Proposal: "go test ./..."})
 
-	gotModel, _ := m.handleRespondEvent(agent.RespondEvent{
-		Content: "go test ./...",
-	})
-	got := gotModel.(Model)
-
-	if got.shellCommand != "go test ./..." {
-		t.Fatalf("expected shell command result, got %q", got.shellCommand)
+	if m.shellCommand != "go test ./..." || m.state != stateCommandProposal {
+		t.Fatalf("shell command %q, state %v", m.shellCommand, m.state)
 	}
 }
 
@@ -273,7 +204,7 @@ func TestSubmitMessageClearsPendingShellCommand(t *testing.T) {
 	suggestionCtx, suggestionCancel := context.WithCancel(context.Background())
 	defer suggestionCancel()
 
-	m := Model{
+	m := withSession(t, Model{
 		shell: shell{
 			ctx:              ctx,
 			cancel:           cancel,
@@ -284,7 +215,7 @@ func TestSubmitMessageClearsPendingShellCommand(t *testing.T) {
 			shellCommand:     "go test ./...",
 		},
 		state: stateIdle,
-	}
+	})
 
 	gotModel, _ := m.submitMessage("next question")
 	got := gotModel.(Model)
@@ -294,21 +225,12 @@ func TestSubmitMessageClearsPendingShellCommand(t *testing.T) {
 	}
 }
 
-func TestHandleResponseEventWithoutToolsClearsShellCommand(t *testing.T) {
-	m := Model{
-		shell: shell{
-			vp:           viewport.New(viewport.WithWidth(80), viewport.WithHeight(10)),
-			shellCommand: "go test ./...",
-		},
-		state: stateThinking,
-	}
+func TestTextReplyClearsShellCommand(t *testing.T) {
+	m := newEventTestModel(t)
+	m.shellCommand = "go test ./..."
+	m = applyAll(m, agent.TextDelta{Text: "plain text"}, agent.Done{Text: "plain text"})
 
-	gotModel, _ := m.handleResponseEvent(agent.ResponseEvent{
-		Resp: &provider.ChatResponse{Content: "plain text"},
-	})
-	got := gotModel.(Model)
-
-	if got.exitShellCommand() != "" {
-		t.Fatalf("expected shell result to clear after plain text response, got %q", got.shellCommand)
+	if m.exitShellCommand() != "" {
+		t.Fatalf("expected shell result to clear after plain text response, got %q", m.shellCommand)
 	}
 }

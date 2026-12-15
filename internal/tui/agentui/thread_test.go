@@ -4,10 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"charm.land/bubbles/v2/viewport"
-
 	"github.com/matteo-psnt/termwise/internal/agent"
-	"github.com/matteo-psnt/termwise/internal/provider"
 	"github.com/matteo-psnt/termwise/internal/theme"
 )
 
@@ -28,7 +25,7 @@ func TestToolResultNestsUnderItsCall(t *testing.T) {
 		UserEntry{Content: "check the port"},
 		ToolCallEntry{Name: "bash", Detail: "lsof -i :5173"},
 		ToolResultEntry{Content: "one\ntwo"},
-	}), "\n")
+	}, nil), "\n")
 
 	call, corner, cont := -1, -1, -1
 	for _, ln := range lines {
@@ -58,7 +55,7 @@ func TestToolResultNestsUnderItsCall(t *testing.T) {
 func TestMultiLineEntriesHangFromTheSigil(t *testing.T) {
 	lines := strings.Split(stripANSI(testRenderer().RenderThread([]ThreadEntry{
 		UserEntry{Content: "line one\nline two\nline three"},
-	})), "\n")
+	}, nil)), "\n")
 	if len(lines) != 3 {
 		t.Fatalf("got %d lines, want 3: %q", len(lines), lines)
 	}
@@ -70,30 +67,23 @@ func TestMultiLineEntriesHangFromTheSigil(t *testing.T) {
 }
 
 func TestEmptyThreadRendersNothing(t *testing.T) {
-	if got := testRenderer().RenderThread(nil); got != "" {
+	if got := testRenderer().RenderThread(nil, nil); got != "" {
 		t.Errorf("RenderThread(nil) = %q", got)
 	}
 }
 
-// A gated bash command is announced once, when it is put up for approval.
-// Executing it afterwards must not announce it again — the LLM judge path made
+// A gated bash command is announced once, when the model calls it. Approval
+// and execution must not announce it again — the LLM judge path once made
 // every auto-approved command appear twice in the thread.
 func TestGatedToolCallIsAnnouncedOnlyOnce(t *testing.T) {
-	tc := provider.ToolCall{ID: "1", Name: "bash", Input: map[string]any{"command": "find src -name '*.js'"}}
-
-	m := Model{}
-	m.renderer = testRenderer()
-	m.vp = viewport.New()
-
-	gotModel, _ := m.handleNeedsApprovalEvent(agent.NeedsApprovalEvent{ToolCall: tc, Command: "find src -name '*.js'"})
-	m = gotModel.(Model)
-	m.llmJudge = false
-	gotModel, _ = m.handleToolExecutedEvent(agent.ToolExecutedEvent{
-		ToolCall:     tc,
-		Result:       provider.ToolResult{ToolCallID: "1", Content: "src/server.js"},
-		AutoAccepted: false,
-	})
-	m = gotModel.(Model)
+	m := newEventTestModel(t)
+	reply := make(chan agent.Decision, 1)
+	m = applyAll(m,
+		agent.ToolStart{ID: "1", Name: "bash", Detail: "find src -name '*.js'"},
+		agent.NeedsApproval{ID: "1", Command: "find src -name '*.js'", Reply: reply},
+	)
+	gotModel, _ := m.approvePendingBash()
+	m = applyAll(gotModel.(Model), agent.ToolEnd{ID: "1", Name: "bash", Output: "src/server.js"})
 
 	calls := 0
 	for _, e := range m.thread {
@@ -104,29 +94,30 @@ func TestGatedToolCallIsAnnouncedOnlyOnce(t *testing.T) {
 	if calls != 1 {
 		t.Errorf("gated command announced %d times, want 1", calls)
 	}
+	if d := <-reply; !d.Approved {
+		t.Error("approval not sent")
+	}
 }
 
-// An ungated call is never pre-announced, so executing it must announce it.
-func TestAutoAcceptedToolCallIsAnnounced(t *testing.T) {
-	m := Model{}
-	m.renderer = testRenderer()
-	m.vp = viewport.New()
-
-	gotModel, _ := m.handleToolExecutedEvent(agent.ToolExecutedEvent{
-		ToolCall:     provider.ToolCall{ID: "1", Name: "read", Input: map[string]any{"path": "go.mod"}},
-		Result:       provider.ToolResult{ToolCallID: "1", Content: "module x"},
-		AutoAccepted: true,
-	})
-	m = gotModel.(Model)
-
-	calls := 0
+// Parallel calls finish in any order; each result must land under its call.
+func TestParallelToolResultsLandUnderTheirCalls(t *testing.T) {
+	m := applyAll(newEventTestModel(t),
+		agent.ToolStart{ID: "a", Name: "read", Detail: "a.go"},
+		agent.ToolStart{ID: "b", Name: "read", Detail: "b.go"},
+		agent.ToolEnd{ID: "b", Name: "read", Output: "B"},
+		agent.ToolEnd{ID: "a", Name: "read", Output: "A"},
+	)
+	var got []string
 	for _, e := range m.thread {
-		if _, ok := e.(ToolCallEntry); ok {
-			calls++
+		switch e := e.(type) {
+		case ToolCallEntry:
+			got = append(got, "call "+e.ID)
+		case ToolResultEntry:
+			got = append(got, "result "+e.Content)
 		}
 	}
-	if calls != 1 {
-		t.Errorf("auto-accepted call announced %d times, want 1", calls)
+	if strings.Join(got, ", ") != "call a, result A, call b, result B" {
+		t.Errorf("thread order = %v", got)
 	}
 }
 

@@ -3,77 +3,58 @@ package agentui
 import (
 	tea "charm.land/bubbletea/v2"
 
-	"github.com/matteo-psnt/termwise/internal/allowlist"
-	"github.com/matteo-psnt/termwise/internal/provider"
+	"github.com/matteo-psnt/termwise/internal/agent"
 )
 
+// pendingToolState is a tool call waiting on the user: a bash command to
+// approve, or an ask question to answer. Each reply channel is answered once
+// and then cleared, so a repeated key press can never send twice.
 type pendingToolState struct {
-	toolCall  provider.ToolCall
-	remaining []provider.ToolCall
-	collected []provider.ToolResult
-	picker    *picker
-}
-
-func newPendingToolState(tc provider.ToolCall, remaining []provider.ToolCall, collected []provider.ToolResult) pendingToolState {
-	return pendingToolState{
-		toolCall:  tc,
-		remaining: remaining,
-		collected: collected,
-	}
-}
-
-func (p pendingToolState) withPicker(picker picker) pendingToolState {
-	p.picker = &picker
-	return p
-}
-
-func (p pendingToolState) result(content string, isError bool) provider.ToolResult {
-	return provider.ToolResult{
-		ToolCallID: p.toolCall.ID,
-		Content:    content,
-		IsError:    isError,
-	}
+	command string
+	approve chan<- agent.Decision
+	answer  chan<- string
+	picker  *picker
 }
 
 func (m *Model) appendThreadEntries(entries ...ThreadEntry) {
 	m.thread = append(m.thread, entries...)
 }
 
-func (m *Model) setPendingTool(tc provider.ToolCall, remaining []provider.ToolCall, collected []provider.ToolResult) {
-	m.pending = newPendingToolState(tc, remaining, collected)
-}
-
 func (m *Model) clearPendingTool() {
 	m.pending = pendingToolState{}
 }
 
-func (m *Model) appendToolResultsMessage(collected []provider.ToolResult) {
-	m.messages = append(m.messages, provider.Message{
-		Role:        "user",
-		ToolResults: collected,
-	})
+func (m *Model) decide(d agent.Decision) {
+	if m.pending.approve != nil {
+		select {
+		case m.pending.approve <- d:
+		default:
+		}
+	}
+	m.clearPendingTool()
 }
 
 func (m Model) approvePendingBash() (tea.Model, tea.Cmd) {
-	tc := m.pending.toolCall
-	remaining := m.pending.remaining
-	collected := m.pending.collected
-	m.clearPendingTool()
+	m.decide(agent.Decision{Approved: true})
 	m.state = stateThinking
-	return m, tea.Batch(
-		m.spin.Tick,
-		m.wrapActiveGeneration(ExecuteBashCmd(m.ctx, tc, remaining, collected)),
-	)
+	return m, m.spin.Tick
 }
 
-func (m Model) resumePendingToolLoop(result provider.ToolResult) (tea.Model, tea.Cmd) {
-	remaining := m.pending.remaining
-	//nolint:gocritic // intentional: snapshot m.pending.collected + append result
-	collected := append(m.pending.collected, result)
+func (m Model) denyPendingBash() (tea.Model, tea.Cmd) {
+	m.decide(agent.Decision{})
+	m.state = stateThinking
+	return m, m.spin.Tick
+}
+
+// answerAsk sends the user's answer to the model's ask tool.
+func (m Model) answerAsk(answer string) (tea.Model, tea.Cmd) {
+	if m.pending.answer != nil {
+		select {
+		case m.pending.answer <- answer:
+		default:
+		}
+	}
 	m.clearPendingTool()
 	m.state = stateThinking
-	return m, tea.Batch(
-		m.spin.Tick,
-		m.wrapActiveGeneration(ProcessToolsCmd(m.ctx, remaining, collected, allowlist.NeedsApproval)),
-	)
+	return m, m.spin.Tick
 }

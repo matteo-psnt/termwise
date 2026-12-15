@@ -4,7 +4,6 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 
-	"github.com/matteo-psnt/termwise/internal/agent/tools"
 	"github.com/matteo-psnt/termwise/internal/allowlist"
 )
 
@@ -22,7 +21,7 @@ func (approvalMode) handleKey(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cmd)
 }
 
 func (approvalMode) renderInputRow(m Model, vpW int) string {
-	cmd := tools.BashCommand(m.pending.toolCall)
+	cmd := m.pending.command
 
 	rows := []string{m.renderCommandBlock("run command?", cmd, vpW)}
 	// Say why this one stopped, so approving is a judgement rather than a reflex.

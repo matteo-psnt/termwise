@@ -31,9 +31,6 @@ func Register() {
 			DisplayName:   p.displayName,
 			DefaultEnvVar: p.defaultEnvVar,
 			NoAuth:        p.noAuth,
-			Factory: func(cfg provider.Config) (provider.AgentClient, error) {
-				return New(p.name, p.defaultURL, cfg)
-			},
 			NewModel: func(cfg provider.Config) (fantasy.LanguageModel, error) {
 				return newModel(p.name, p.defaultURL, cfg)
 			},

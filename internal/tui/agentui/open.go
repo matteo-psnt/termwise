@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
+	"charm.land/fantasy"
 	"charm.land/lipgloss/v2"
 
 	agenttools "github.com/matteo-psnt/termwise/internal/agent/tools"
@@ -42,7 +43,7 @@ func (mode sessionMode) systemAndTools(env envcontext.Context) (string, []provid
 type openProgramConfig struct {
 	mode          sessionMode
 	providerName  string
-	provider      provider.AgentClient
+	model         fantasy.LanguageModel
 	modelID       string
 	cfgPath       string
 	stdin         string
@@ -58,7 +59,7 @@ type openProgramConfig struct {
 // Open launches the agent TUI without an initial prompt.
 func Open(
 	providerName string,
-	provider provider.AgentClient,
+	model fantasy.LanguageModel,
 	modelID string,
 	cfgPath string,
 	sessionID string,
@@ -70,7 +71,7 @@ func Open(
 	}
 	_, err = openProgram(openProgramConfig{
 		providerName: providerName,
-		provider:     provider,
+		model:        model,
 		modelID:      modelID,
 		cfgPath:      cfgPath,
 		stdin:        stdin,
@@ -84,7 +85,7 @@ func Open(
 // OpenWithPrompt launches the agent TUI and submits an initial prompt.
 func OpenWithPrompt(
 	providerName string,
-	provider provider.AgentClient,
+	model fantasy.LanguageModel,
 	modelID string,
 	cfgPath string,
 	initialPrompt string,
@@ -97,7 +98,7 @@ func OpenWithPrompt(
 	}
 	_, err = openProgram(openProgramConfig{
 		providerName:  providerName,
-		provider:      provider,
+		model:         model,
 		modelID:       modelID,
 		cfgPath:       cfgPath,
 		stdin:         stdin,
@@ -114,7 +115,7 @@ func OpenWithPrompt(
 // what bare `tw explain` does.
 func OpenExplain(
 	providerName string,
-	provider provider.AgentClient,
+	model fantasy.LanguageModel,
 	modelID string,
 	cfgPath string,
 	initialPrompt string,
@@ -134,7 +135,7 @@ func OpenExplain(
 	_, err = openProgram(openProgramConfig{
 		mode:          modeExplain,
 		providerName:  providerName,
-		provider:      provider,
+		model:         model,
 		modelID:       modelID,
 		cfgPath:       cfgPath,
 		stdin:         stdin,
@@ -149,7 +150,7 @@ func OpenExplain(
 // OpenShellWidget launches the widget TUI and returns the final shell handoff command.
 func OpenShellWidget(
 	providerName string,
-	provider provider.AgentClient,
+	model fantasy.LanguageModel,
 	modelID string,
 	cfgPath string,
 	sessionID string,
@@ -167,7 +168,7 @@ func OpenShellWidget(
 
 	return openProgram(openProgramConfig{
 		providerName:  providerName,
-		provider:      provider,
+		model:         model,
 		modelID:       modelID,
 		cfgPath:       cfgPath,
 		initialDraft:  initialDraft,
@@ -278,7 +279,7 @@ func openProgram(cfg openProgramConfig) (string, error) {
 	system, toolDefs := cfg.mode.systemAndTools(env)
 	m := newModel(modelConfig{
 		providerName:     cfg.providerName,
-		provider:         cfg.provider,
+		model:            cfg.model,
 		modelID:          cfg.modelID,
 		mode:             cfg.mode,
 		system:           system,

@@ -7,9 +7,6 @@ import (
 	"charm.land/fantasy"
 )
 
-// Factory constructs an AgentClient for a provider from a resolved Config.
-type Factory func(Config) (AgentClient, error)
-
 // CallOptions are the per-request settings a provider derives from the model
 // and the configured reasoning effort.
 type CallOptions struct {
@@ -27,8 +24,7 @@ type Info struct {
 	// its only user-facing config knob is a base URL. UI flows skip the
 	// auth-method picker and prompt for a URL directly. True for self-hosted
 	// endpoints like Ollama.
-	NoAuth  bool
-	Factory Factory
+	NoAuth bool
 
 	// NewModel builds the fantasy language model the agent runs on.
 	NewModel func(Config) (fantasy.LanguageModel, error)
@@ -47,15 +43,15 @@ var (
 	order    []string
 )
 
-// Register adds a built-in provider. Intended to be called from package init().
+// Register adds a built-in provider. Called from the builtin package.
 // Panics on duplicate registration — that's a programming error, not a runtime
 // condition.
 func Register(info Info) {
 	if info.Name == "" {
 		panic("provider.Register: Name is required")
 	}
-	if info.Factory == nil {
-		panic("provider.Register: Factory is required for " + info.Name)
+	if info.NewModel == nil || info.ListModels == nil {
+		panic("provider.Register: NewModel and ListModels are required for " + info.Name)
 	}
 	if _, exists := registry[info.Name]; exists {
 		panic("provider.Register: duplicate registration for " + info.Name)
@@ -127,13 +123,4 @@ func MarkCache(name string, msgs []fantasy.Message) []fantasy.Message {
 		return msgs
 	}
 	return info.MarkCache(msgs)
-}
-
-// NewClient constructs a client for the named provider via its registered factory.
-func NewClient(name string, cfg Config) (AgentClient, error) {
-	info, ok := Lookup(name)
-	if !ok {
-		return nil, fmt.Errorf("unknown provider %q — registered: %v", name, Names())
-	}
-	return info.Factory(cfg)
 }

@@ -15,6 +15,9 @@ import (
 	"charm.land/bubbles/v2/textarea"
 	tea "charm.land/bubbletea/v2"
 
+	"charm.land/fantasy"
+
+	"github.com/matteo-psnt/termwise/internal/agent"
 	"github.com/matteo-psnt/termwise/internal/catalog"
 	"github.com/matteo-psnt/termwise/internal/config"
 	"github.com/matteo-psnt/termwise/internal/history"
@@ -71,7 +74,7 @@ type initialPromptMsg struct {
 type modelConfig struct {
 	// Session
 	providerName string
-	provider     provider.AgentClient
+	model        fantasy.LanguageModel
 	modelID      string
 	mode         sessionMode
 	system       string
@@ -129,7 +132,7 @@ func newModel(cfg modelConfig) Model {
 	suggestionCtx, suggestionCancel := context.WithCancel(context.Background())
 
 	sh := shell{
-		provider:         cfg.provider,
+		model:            cfg.model,
 		providerName:     cfg.providerName,
 		modelID:          cfg.modelID,
 		mode:             cfg.mode,
@@ -148,6 +151,9 @@ func newModel(cfg modelConfig) Model {
 		suggestionCtx:    suggestionCtx,
 		suggestionCancel: suggestionCancel,
 		renderer:         newRenderer(cfg.hasDarkBg, theme.Get(cfg.themeName), 0),
+		renderCache:      &renderCache{},
+		streamIdx:        -1,
+		thinkIdx:         -1,
 		hasDarkBg:        cfg.hasDarkBg,
 		themeName:        cfg.themeName,
 		closeKey:         cfg.closeKey,
@@ -167,8 +173,9 @@ func newModel(cfg modelConfig) Model {
 	}
 	sh.input.SetStyles(inputStyles(cfg.hasDarkBg, sh.renderer.styles.Suggestion))
 
+	sh.session = agent.NewSession(agent.SessionConfig{})
 	if cfg.initialSession != nil && len(cfg.initialSession.Messages) > 0 {
-		sh.messages = cfg.initialSession.Messages
+		sh.session.SetHistory(cfg.initialSession.Messages)
 		sh.thread = deserializeThread(cfg.initialSession.Thread)
 	} else if cfg.stdin != "" {
 		sh.thread = append(sh.thread, UserEntry{
@@ -253,14 +260,18 @@ func (m Model) quit() (tea.Model, tea.Cmd) {
 
 // saveSession persists the current conversation to disk if a session ID is set.
 func (m *Model) saveSession() {
-	if m.sessionStore == nil || m.sessionID == "" || len(m.messages) == 0 {
+	if m.sessionStore == nil || m.sessionID == "" {
+		return
+	}
+	msgs := m.session.History()
+	if len(msgs) == 0 {
 		return
 	}
 	s := history.Session{
 		ID:           m.sessionID,
 		ProviderName: m.providerName,
 		ModelID:      m.modelID,
-		Messages:     m.messages,
+		Messages:     msgs,
 		Thread:       serializeThread(m.thread),
 	}
 	m.sessionStore.Save(s) //nolint:errcheck // Session persistence is best-effort during UI updates.
@@ -352,17 +363,17 @@ func (m *Model) applyModel(providerName, modelID string) error {
 	if err != nil {
 		return fmt.Errorf("resolving auth for %q: %w", providerName, err)
 	}
-	client, err := config.NewClientFromResolved(config.ResolvedConfig{
+	model, err := config.NewModelFromResolved(config.ResolvedConfig{
 		ProviderName: providerName,
 		Model:        modelID,
 		APIKey:       auth.APIKey,
 		BaseURL:      auth.BaseURL,
 	})
 	if err != nil {
-		return fmt.Errorf("building client: %w", err)
+		return fmt.Errorf("building model: %w", err)
 	}
 
-	m.provider = client
+	m.model = model
 	m.providerName = providerName
 	m.modelID = modelID
 	m.effort = pc.Effort
@@ -436,12 +447,6 @@ func (m Model) submitCurrentInput() (tea.Model, tea.Cmd) {
 		return m.dispatchSlashCommand(text)
 	}
 	return m.submitMessage(text)
-}
-
-func (m Model) denyPendingBash() (tea.Model, tea.Cmd) {
-	m.appendThreadEntries(ToolResultEntry{Content: "User denied this command.", IsError: true})
-	m.refreshViewport()
-	return m.resumePendingToolLoop(m.pending.result("User denied this command.", true))
 }
 
 func (m Model) dismissCommandProposal() (tea.Model, tea.Cmd) {

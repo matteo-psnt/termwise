@@ -8,12 +8,9 @@ func Register() {
 		Name:          "anthropic",
 		DisplayName:   "Anthropic",
 		DefaultEnvVar: "ANTHROPIC_API_KEY",
-		Factory: func(cfg provider.Config) (provider.AgentClient, error) {
-			return New(cfg)
-		},
-		NewModel:   newModel,
-		ListModels: listModels,
-		Options:    options,
-		MarkCache:  markCache,
+		NewModel:      newModel,
+		ListModels:    listModels,
+		Options:       options,
+		MarkCache:     markCache,
 	})
 }

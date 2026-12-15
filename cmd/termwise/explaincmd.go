@@ -41,7 +41,7 @@ it is given no tool to propose a command of its own.`,
 		if err != nil {
 			return err
 		}
-		return agentui.OpenExplain(rt.providerName, rt.client, rt.modelID, rt.cfgPath,
+		return agentui.OpenExplain(rt.providerName, rt.model, rt.modelID, rt.cfgPath,
 			explainPrompt(args), sessionID, resume)
 	},
 }

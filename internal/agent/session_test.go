@@ -228,8 +228,12 @@ func TestRunCancelClosesWithoutFailure(t *testing.T) {
 			t.Errorf("cancelled run reported failure: %#v", e)
 		}
 	}
-	if h := s.History(); len(h) != 1 || h[0].Role != fantasy.MessageRoleUser {
-		t.Errorf("history after cancel = %#v", h)
+	h := s.History()
+	if len(h) != 2 || h[0].Role != fantasy.MessageRoleUser || h[1].Role != fantasy.MessageRoleUser {
+		t.Fatalf("history after cancel = %#v", h)
+	}
+	if tp, _ := fantasy.AsMessagePart[fantasy.TextPart](h[1].Content[0]); tp.Text != interruptedNote {
+		t.Errorf("want the interrupt noted, got %#v", h[1])
 	}
 }
 
@@ -378,7 +382,7 @@ func TestNewRunWaitsForCancelledRun(t *testing.T) {
 	for _, msg := range h {
 		roles = append(roles, string(msg.Role))
 	}
-	if strings.Join(roles, ",") != "user,user,assistant" {
+	if strings.Join(roles, ",") != "user,user,user,assistant" {
 		t.Errorf("history roles = %v", roles)
 	}
 }
