@@ -295,7 +295,7 @@ func TestDropOldToolOutput(t *testing.T) {
 		}},
 	}
 	// 900 tokens over a 70% limit of 1400 is about 3600 chars: one result.
-	out := dropOldToolOutput(msgs, 2300, 2000)
+	out := dropOldToolOutput(msgs, 2300, 2000, map[string]bool{})
 	got := toolResultTexts(t, out)
 	if got[0] != droppedOutput || got[1] != big {
 		t.Errorf("want only the oldest dropped, got lens %d,%d", len(got[0]), len(got[1]))
@@ -303,7 +303,82 @@ func TestDropOldToolOutput(t *testing.T) {
 	if toolResultTexts(t, msgs)[0] != big {
 		t.Error("input modified")
 	}
-	if under := dropOldToolOutput(msgs, 1000, 2000); toolResultTexts(t, under)[0] != big {
+	if under := dropOldToolOutput(msgs, 1000, 2000, map[string]bool{}); toolResultTexts(t, under)[0] != big {
 		t.Error("dropped output while under the limit")
+	}
+}
+
+// A step that was trimmed under the limit reports a small context, but
+// fantasy rebuilds the next step from the untrimmed messages: the dropped
+// output must stay dropped there and in the stored history.
+func TestTrimmingSticksAcrossSteps(t *testing.T) {
+	m := agenttest.New(
+		agenttest.Step{ToolCalls: []agenttest.ToolCall{{ID: "c1", Name: "glob", Input: `{"pattern":"*.go"}`}}, Usage: fantasy.Usage{InputTokens: 100}},
+		agenttest.Step{ToolCalls: []agenttest.ToolCall{{ID: "c2", Name: "glob", Input: `{"pattern":"*.md"}`}}, Usage: fantasy.Usage{InputTokens: 900}},
+		agenttest.Step{ToolCalls: []agenttest.ToolCall{{ID: "c3", Name: "glob", Input: `{"pattern":"*.txt"}`}}, Usage: fantasy.Usage{InputTokens: 300}},
+		agenttest.Step{Text: "done", Usage: fantasy.Usage{InputTokens: 300}},
+	)
+	s := newTestSession(m, tools.HeadlessDefs)
+	s.cfg.ContextWindow = 1000
+
+	collect(t, s.Run(context.Background(), "go"), nil, nil)
+
+	calls := m.Calls()
+	if len(calls) != 4 {
+		t.Fatalf("calls = %d", len(calls))
+	}
+	// Step 3 follows a 900-token step over the 700 limit: c1 is dropped.
+	// Step 4 follows a 300-token step: c1 must still be dropped.
+	for _, n := range []int{2, 3} {
+		if got := resultFor(calls[n].Prompt, "c1"); got != droppedOutput {
+			t.Errorf("call %d: c1 output = %q, want dropped", n+1, got)
+		}
+	}
+	if got := resultFor(s.History(), "c1"); got != droppedOutput {
+		t.Errorf("history: c1 output = %q, want dropped", got)
+	}
+	if got := resultFor(s.History(), "c3"); got == droppedOutput {
+		t.Error("history: c3 dropped though never over the limit after it")
+	}
+}
+
+func resultFor(msgs []fantasy.Message, id string) string {
+	for _, m := range msgs {
+		for _, p := range m.Content {
+			if tr, ok := fantasy.AsMessagePart[fantasy.ToolResultPart](p); ok && tr.ToolCallID == id {
+				if o, ok := tr.Output.(fantasy.ToolResultOutputContentText); ok {
+					return o.Text
+				}
+				return "<non-text>"
+			}
+		}
+	}
+	return "<missing>"
+}
+
+// Esc mid-run then a new prompt: the new run must not start until the
+// cancelled one has stopped writing history.
+func TestNewRunWaitsForCancelledRun(t *testing.T) {
+	m := agenttest.New(agenttest.Step{Block: true}, agenttest.Step{Text: "second"})
+	s := newTestSession(m, tools.HeadlessDefs)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	first := s.Run(ctx, "first")
+	// Wait until the first run is inside the model call.
+	for len(m.Calls()) == 0 {
+		time.Sleep(time.Millisecond)
+	}
+	cancel()
+	second := s.Run(context.Background(), "second prompt")
+	collect(t, second, nil, nil)
+	collect(t, first, nil, nil)
+
+	h := s.History()
+	var roles []string
+	for _, msg := range h {
+		roles = append(roles, string(msg.Role))
+	}
+	if strings.Join(roles, ",") != "user,user,assistant" {
+		t.Errorf("history roles = %v", roles)
 	}
 }

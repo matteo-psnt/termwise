@@ -28,6 +28,10 @@ type SessionConfig struct {
 // Session is one conversation with the model. It owns the message history
 // and turns each Run into a stream of Events.
 type Session struct {
+	// runMu is held for the whole of a run, so a new run waits for a
+	// cancelled one to finish unwinding before it touches the history.
+	runMu sync.Mutex
+
 	mu      sync.Mutex
 	cfg     SessionConfig
 	history []fantasy.Message
@@ -41,8 +45,8 @@ func NewSession(cfg SessionConfig) *Session {
 	return &Session{cfg: cfg}
 }
 
-// Configure replaces the model settings, keeping the history. Call it only
-// while no run is in progress.
+// Configure replaces the model settings, keeping the history. A run already
+// in progress keeps the settings it started with.
 func (s *Session) Configure(cfg SessionConfig) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -83,6 +87,8 @@ func (s *Session) Run(ctx context.Context, prompt string) <-chan Event {
 
 func (s *Session) run(ctx context.Context, prompt string, ch chan<- Event) {
 	defer close(ch)
+	s.runMu.Lock()
+	defer s.runMu.Unlock()
 	emit := func(e Event) bool {
 		select {
 		case ch <- e:
@@ -95,7 +101,8 @@ func (s *Session) run(ctx context.Context, prompt string, ch chan<- Event) {
 	s.mu.Lock()
 	cfg := s.cfg
 	s.history = append(s.history, fantasy.NewUserMessage(prompt))
-	s.history = dropOldToolOutput(s.history, s.lastContext, cfg.ContextWindow)
+	dropped := map[string]bool{}
+	s.history = dropOldToolOutput(s.history, s.lastContext, cfg.ContextWindow, dropped)
 	history := append([]fantasy.Message(nil), s.history...)
 	s.mu.Unlock()
 
@@ -120,11 +127,12 @@ func (s *Session) run(ctx context.Context, prompt string, ch chan<- Event) {
 	result, err := ag.Stream(ctx, fantasy.AgentStreamCall{
 		Messages: history,
 		PrepareStep: func(ctx context.Context, o fantasy.PrepareStepFunctionOptions) (context.Context, fantasy.PrepareStepResult, error) {
+			// fantasy rebuilds each step from untrimmed messages, so output
+			// dropped in an earlier step is dropped again here (by call ID)
+			// before checking whether more has to go.
 			msgs := o.Messages
-			// Step 0 sends the history trimmed above; later steps are measured
-			// against what the previous step actually used.
 			if o.StepNumber > 0 {
-				msgs = dropOldToolOutput(msgs, s.contextSize(), cfg.ContextWindow)
+				msgs = dropOldToolOutput(msgs, s.contextSize(), cfg.ContextWindow, dropped)
 			}
 			return ctx, fantasy.PrepareStepResult{Messages: provider.MarkCache(cfg.ProviderName, msgs)}, nil
 		},
@@ -156,6 +164,7 @@ func (s *Session) run(ctx context.Context, prompt string, ch chan<- Event) {
 			used := int(u.InputTokens + u.CacheReadTokens + u.CacheCreationTokens)
 			s.mu.Lock()
 			s.history = append(s.history, step.Messages...)
+			s.history = dropOldToolOutput(s.history, 0, 0, dropped)
 			s.lastContext = used
 			s.mu.Unlock()
 			emit(Usage{

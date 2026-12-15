@@ -208,44 +208,56 @@ const (
 	droppedOutput   = "[output dropped — conversation too long. Run the tool again if you still need it.]"
 )
 
-// dropOldToolOutput replaces the oldest tool results until the conversation
-// is estimated to fit. used is the real context size the provider last
-// reported; only how much to drop is estimated. The input is not modified.
-func dropOldToolOutput(msgs []fantasy.Message, used, window int) []fantasy.Message {
-	if window <= 0 || used <= 0 {
+// dropOldToolOutput replaces tool results until the conversation is
+// estimated to fit. Results whose call IDs are already in dropped are always
+// replaced; then, if used (the real context size the provider last reported)
+// is over the limit, the oldest remaining results are replaced and added to
+// dropped. Only how much to drop is estimated. The input is not modified.
+func dropOldToolOutput(msgs []fantasy.Message, used, window int, dropped map[string]bool) []fantasy.Message {
+	excessChars := 0
+	if window > 0 && used > 0 {
+		if limit := int(float64(window) * contextFraction); used > limit {
+			excessChars = (used - limit) * charsPerToken
+		}
+	}
+	if excessChars <= 0 && len(dropped) == 0 {
 		return msgs
 	}
-	limit := int(float64(window) * contextFraction)
-	if used <= limit {
-		return msgs
-	}
-	excessChars := (used - limit) * charsPerToken
 
 	out := make([]fantasy.Message, len(msgs))
 	copy(out, msgs)
 	for i := range out {
-		if out[i].Role != fantasy.MessageRoleTool || excessChars <= 0 {
+		if out[i].Role != fantasy.MessageRoleTool {
 			continue
 		}
-		parts := make([]fantasy.MessagePart, len(out[i].Content))
-		copy(parts, out[i].Content)
-		for j, p := range parts {
+		var parts []fantasy.MessagePart
+		for j, p := range out[i].Content {
 			tr, ok := fantasy.AsMessagePart[fantasy.ToolResultPart](p)
 			if !ok {
 				continue
 			}
-			text, ok := tr.Output.(fantasy.ToolResultOutputContentText)
-			if !ok || text.Text == droppedOutput {
+			text, isText := tr.Output.(fantasy.ToolResultOutputContentText)
+			if isText && text.Text == droppedOutput {
 				continue
 			}
-			excessChars -= len(text.Text) - len(droppedOutput)
+			switch {
+			case dropped[tr.ToolCallID]:
+			case excessChars > 0 && isText:
+				excessChars -= len(text.Text) - len(droppedOutput)
+				dropped[tr.ToolCallID] = true
+			default:
+				continue
+			}
+			if parts == nil {
+				parts = make([]fantasy.MessagePart, len(out[i].Content))
+				copy(parts, out[i].Content)
+			}
 			tr.Output = fantasy.ToolResultOutputContentText{Text: droppedOutput}
 			parts[j] = tr
-			if excessChars <= 0 {
-				break
-			}
 		}
-		out[i].Content = parts
+		if parts != nil {
+			out[i].Content = parts
+		}
 	}
 	return out
 }
