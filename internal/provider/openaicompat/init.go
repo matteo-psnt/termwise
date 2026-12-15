@@ -20,6 +20,7 @@ var compatProviders = []compatProvider{
 	{name: "openai", displayName: "OpenAI", defaultEnvVar: "OPENAI_API_KEY", defaultURL: "https://api.openai.com/v1"},
 	{name: "groq", displayName: "Groq", defaultEnvVar: "GROQ_API_KEY", defaultURL: "https://api.groq.com/openai/v1"},
 	{name: "deepseek", displayName: "DeepSeek", defaultEnvVar: "DEEPSEEK_API_KEY", defaultURL: "https://api.deepseek.com"},
+	{name: "openrouter", displayName: "OpenRouter", defaultEnvVar: "OPENROUTER_API_KEY", defaultURL: "https://openrouter.ai/api/v1"},
 	{name: "ollama", displayName: "Ollama (local)", defaultEnvVar: "", defaultURL: "http://localhost:11434/v1", noAuth: true},
 }
 

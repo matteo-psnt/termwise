@@ -74,6 +74,7 @@ func main() {
 	root.AddCommand(explainCmd)
 	root.AddCommand(initCmd)
 	root.AddCommand(configCmd)
+	root.AddCommand(loginCmd)
 
 	// Model metadata refreshes from catwalk in the background when the cache is
 	// over a day old; nothing waits on it.
