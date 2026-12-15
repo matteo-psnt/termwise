@@ -12,6 +12,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -247,7 +249,7 @@ func TestChatGPTEndedSessionSignsOut(t *testing.T) {
 	if _, err := c.Token(context.Background()); !errors.Is(err, ErrChatGPTSignedOut) {
 		t.Fatalf("err = %v", err)
 	}
-	if _, err := loadTokens(); !errors.Is(err, ErrChatGPTSignedOut) {
+	if _, err := c.loadTokens(); !errors.Is(err, ErrChatGPTSignedOut) {
 		t.Error("tokens were kept after the session ended")
 	}
 }
@@ -310,5 +312,42 @@ func TestChatGPTCallbackIgnoresForgedState(t *testing.T) {
 	case r := <-out:
 		t.Errorf("forged callback consumed the attempt: %+v", r)
 	default:
+	}
+}
+
+func TestChatGPTTokensSplitBetweenKeychainAndFile(t *testing.T) {
+	f := newFakeOpenAI(t)
+	c := f.client(t)
+	if _, err := c.Login(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if rt, err := keyring.Get(keychainService, keychainEntry); err != nil || rt != "rt-0" {
+		t.Errorf("keychain refresh token = %q, %v", rt, err)
+	}
+	b, err := os.ReadFile(filepath.Join(c.Dir, tokensFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(b), "rt-0") {
+		t.Error("refresh token also written to the file")
+	}
+	if fi, _ := os.Stat(filepath.Join(c.Dir, tokensFile)); fi.Mode().Perm() != 0o600 {
+		t.Errorf("token file mode = %v", fi.Mode().Perm())
+	}
+}
+
+func TestChatGPTRefreshTokenFallsBackToTheFile(t *testing.T) {
+	f := newFakeOpenAI(t)
+	c := f.client(t)
+	keyring.MockInitWithError(keyring.ErrSetDataTooBig)
+	t.Cleanup(keyring.MockInit)
+	if _, err := c.Login(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if tok, err := c.Token(context.Background()); err != nil || tok != "at-0" {
+		t.Errorf("Token = %q, %v", tok, err)
+	}
+	if got, err := c.loadTokens(); err != nil || got.RefreshToken != "rt-0" {
+		t.Errorf("loaded = %+v, %v", got, err)
 	}
 }

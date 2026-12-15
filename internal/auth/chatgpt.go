@@ -59,11 +59,11 @@ type ChatGPTProfile struct {
 	Email    string `json:"email,omitempty"`
 }
 
-// chatGPTTokens is what the keychain holds.
+// chatGPTTokens is a usable token set. The ID token is checked at sign-in
+// and not kept.
 type chatGPTTokens struct {
 	AccessToken  string    `json:"access_token"`
-	RefreshToken string    `json:"refresh_token"`
-	IDToken      string    `json:"id_token,omitempty"`
+	RefreshToken string    `json:"refresh_token,omitempty"`
 	Scopes       []string  `json:"scopes"`
 	ExpiresAt    time.Time `json:"expires_at"`
 }
@@ -82,6 +82,7 @@ const (
 	keychainService = "termwise"
 	keychainEntry   = "termwise-chatgpt"
 	profileFile     = "chatgpt.json"
+	tokensFile      = "chatgpt-tokens.json"
 	lockFile        = "chatgpt.lock"
 	// refreshMargin refreshes a little before expiry so a request started
 	// now does not carry a token that dies mid-flight.
@@ -152,44 +153,81 @@ func (c ChatGPT) saveProfile(p ChatGPTProfile) error {
 // covers other processes.
 var keychainMu sync.Mutex
 
-func loadTokens() (chatGPTTokens, error) {
+// Tokens are split: the 30-day refresh token goes in the keychain, the
+// 1-hour access token in an owner-only file (ChatGPT's tokens are JWTs, too
+// big together for one macOS keychain entry). If the refresh token alone is
+// too big for the keychain, it goes in the file too.
+
+func (c ChatGPT) loadTokens() (chatGPTTokens, error) {
 	var t chatGPTTokens
-	keychainMu.Lock()
-	s, err := keyring.Get(keychainService, keychainEntry)
-	keychainMu.Unlock()
-	if errors.Is(err, keyring.ErrNotFound) {
+	b, err := os.ReadFile(filepath.Join(c.Dir, tokensFile))
+	if errors.Is(err, os.ErrNotExist) {
 		return t, ErrChatGPTSignedOut
 	}
 	if err != nil {
-		return t, fmt.Errorf("reading ChatGPT tokens from the keychain: %w", err)
+		return t, err
 	}
-	if err := json.Unmarshal([]byte(s), &t); err != nil || t.RefreshToken == "" {
+	if err := json.Unmarshal(b, &t); err != nil {
+		return t, ErrChatGPTSignedOut
+	}
+	if t.RefreshToken == "" {
+		keychainMu.Lock()
+		rt, err := keyring.Get(keychainService, keychainEntry)
+		keychainMu.Unlock()
+		if errors.Is(err, keyring.ErrNotFound) {
+			return t, ErrChatGPTSignedOut
+		}
+		if err != nil {
+			return t, fmt.Errorf("reading the ChatGPT refresh token from the keychain: %w", err)
+		}
+		t.RefreshToken = rt
+	}
+	if t.RefreshToken == "" {
 		return t, ErrChatGPTSignedOut
 	}
 	return t, nil
 }
 
-func saveTokens(t chatGPTTokens) error {
+func (c ChatGPT) saveTokens(t chatGPTTokens) error {
+	keychainMu.Lock()
+	err := keyring.Set(keychainService, keychainEntry, t.RefreshToken)
+	keychainMu.Unlock()
+	switch {
+	case err == nil:
+		t.RefreshToken = "" // In the keychain; keep it out of the file.
+	case errors.Is(err, keyring.ErrSetDataTooBig):
+		// Keep it in the file; drop any stale keychain copy.
+		keychainMu.Lock()
+		_ = keyring.Delete(keychainService, keychainEntry)
+		keychainMu.Unlock()
+	default:
+		return fmt.Errorf("saving the ChatGPT refresh token to the keychain: %w", err)
+	}
+	if err := os.MkdirAll(c.Dir, 0o700); err != nil {
+		return err
+	}
 	b, err := json.Marshal(t)
 	if err != nil {
 		return err
 	}
-	keychainMu.Lock()
-	defer keychainMu.Unlock()
-	if err := keyring.Set(keychainService, keychainEntry, string(b)); err != nil {
-		return fmt.Errorf("saving ChatGPT tokens to the keychain: %w", err)
+	tmp := filepath.Join(c.Dir, tokensFile+".tmp")
+	if err := os.WriteFile(tmp, b, 0o600); err != nil {
+		return err
 	}
-	return nil
+	return os.Rename(tmp, filepath.Join(c.Dir, tokensFile))
 }
 
-func clearTokens() error {
+func (c ChatGPT) clearTokens() error {
 	keychainMu.Lock()
-	defer keychainMu.Unlock()
 	err := keyring.Delete(keychainService, keychainEntry)
-	if errors.Is(err, keyring.ErrNotFound) {
-		return nil
+	keychainMu.Unlock()
+	if err != nil && !errors.Is(err, keyring.ErrNotFound) {
+		return err
 	}
-	return err
+	if err := os.Remove(filepath.Join(c.Dir, tokensFile)); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return nil
 }
 
 // lock takes the cross-process lock that guards token rotation.
@@ -318,7 +356,7 @@ func (c ChatGPT) Login(ctx context.Context) (string, error) {
 		return "", err
 	}
 	defer unlock()
-	if err := saveTokens(tokens); err != nil {
+	if err := c.saveTokens(tokens); err != nil {
 		return "", err
 	}
 	prof.Subject, prof.Email = id.Subject, id.Email
@@ -488,7 +526,6 @@ func (c ChatGPT) tokenSet(body tokenResponse, prev chatGPTTokens) (chatGPTTokens
 	t := chatGPTTokens{
 		AccessToken:  body.AccessToken,
 		RefreshToken: cmpOr(body.RefreshToken, prev.RefreshToken),
-		IDToken:      cmpOr(body.IDToken, prev.IDToken),
 		Scopes:       scopes,
 		ExpiresAt:    c.now().Add(time.Duration(body.ExpiresIn) * time.Second),
 	}
@@ -582,7 +619,7 @@ func (c ChatGPT) getJSON(ctx context.Context, u string, dest any) error {
 // Token returns an access token for a ChatGPT plan request, refreshing it
 // first when it is about to expire.
 func (c ChatGPT) Token(ctx context.Context) (string, error) {
-	t, err := loadTokens()
+	t, err := c.loadTokens()
 	if err != nil {
 		return "", err
 	}
@@ -596,7 +633,7 @@ func (c ChatGPT) Token(ctx context.Context) (string, error) {
 	}
 	defer unlock()
 	// Another process may have refreshed while we waited for the lock.
-	if t, err = loadTokens(); err != nil {
+	if t, err = c.loadTokens(); err != nil {
 		return "", err
 	}
 	if c.now().Add(refreshMargin).Before(t.ExpiresAt) {
@@ -617,7 +654,7 @@ func (c ChatGPT) Token(ctx context.Context) (string, error) {
 	})
 	var oe *oauthError
 	if errors.As(err, &oe) && slices.Contains(refreshEnded, oe.Code) {
-		_ = clearTokens()
+		_ = c.clearTokens()
 		return "", fmt.Errorf("your ChatGPT session ended (%s): %w", oe.Code, ErrChatGPTSignedOut)
 	}
 	if err != nil {
@@ -631,7 +668,7 @@ func (c ChatGPT) Token(ctx context.Context) (string, error) {
 				t.RefreshToken = body.RefreshToken
 			}
 			t.AccessToken, t.ExpiresAt = "", time.Time{}
-			_ = saveTokens(t)
+			_ = c.saveTokens(t)
 			return "", err
 		}
 	}
@@ -639,7 +676,7 @@ func (c ChatGPT) Token(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if err := saveTokens(next); err != nil {
+	if err := c.saveTokens(next); err != nil {
 		return "", err
 	}
 	return next.AccessToken, nil
@@ -654,7 +691,7 @@ func (c ChatGPT) Logout(ctx context.Context) (revoked bool, err error) {
 		return false, err
 	}
 	defer unlock()
-	t, err := loadTokens()
+	t, err := c.loadTokens()
 	if errors.Is(err, ErrChatGPTSignedOut) {
 		return false, err
 	}
@@ -666,7 +703,7 @@ func (c ChatGPT) Logout(ctx context.Context) (revoked bool, err error) {
 		return false, err
 	}
 	revoked = c.revoke(ctx, t.RefreshToken, prof.ClientID)
-	return revoked, clearTokens()
+	return revoked, c.clearTokens()
 }
 
 func (c ChatGPT) revoke(ctx context.Context, refreshToken, clientID string) bool {
