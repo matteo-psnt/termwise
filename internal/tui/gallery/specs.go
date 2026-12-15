@@ -46,7 +46,7 @@ func allSpecs() []spec {
 			notes: "The current /theme picker; moving the cursor already previews the theme.",
 			build: newThemeToday},
 		{element: "Theme", title: "List with preview pane", source: "Gemini CLI, Codex",
-			notes: "The list on the left and a sample of termwise in the focused theme on the right (stacked below 90 columns). The rest of the screen keeps the current theme.",
+			notes: "The list on the left and a sample of termwise in the focused theme on the right (stacked when narrow). The rest of the screen keeps the current theme.",
 			build: newThemeSplit},
 		{element: "Theme", title: "Search, whole screen previews", source: "Crush, OpenCode", overlay: true,
 			notes: "Search field in the title, ● on the current theme. The whole screen redraws in the focused theme; esc puts the old one back.",

@@ -387,15 +387,13 @@ func (v proposalButtons) view(k kit, w, _ int) string {
 	}
 	var btns []string
 	for i, l := range proposalButtonLabels {
-		label := k.Bold.Underline(true).Render(l[:1]) + l[1:]
-		st := lipgloss.NewStyle().Padding(0, 2)
+		// Each piece carries the whole style: a styled letter inside a
+		// styled button would reset the fill after the letter.
+		st := k.Muted
 		if i == v.at {
-			st = st.Background(k.accent).Foreground(lipgloss.Color(map[bool]string{true: "#1A1B26", false: "#FFFFFF"}[k.dark])).Bold(true)
-			label = lipgloss.NewStyle().Underline(true).Render(l[:1]) + l[1:]
-		} else {
-			st = st.Foreground(k.muted)
+			st = k.Bar
 		}
-		btns = append(btns, st.Render(label))
+		btns = append(btns, st.Render("  ")+st.Underline(true).Render(l[:1])+st.Render(l[1:]+"  "))
 	}
 	row := strings.Join(btns, " ")
 	hint := k.Faint.Render("⇆ select · enter confirm")

@@ -2,6 +2,7 @@ package gallery
 
 import (
 	"slices"
+	"strconv"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -50,11 +51,19 @@ type Model struct {
 func New() Model {
 	m := Model{specs: allSpecs(), dark: true}
 	m.k = newKit(m.dark, m.themeName())
+	currentTheme = m.themeName()
 	m.cur = m.specs[0].build()
 	return m
 }
 
 func (m Model) themeName() string { return theme.Names()[m.themeIdx] }
+
+// The smallest terminal every design fits in.
+const minW, minH = 100, 32
+
+// currentTheme is the gallery's theme, for the theme variants to start on
+// and mark as current. Set before every build.
+var currentTheme = theme.DefaultName
 
 // Init asks the terminal for its background so light/dark starts right.
 func (Model) Init() tea.Cmd { return tea.RequestBackgroundColor }
@@ -82,6 +91,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if name, ok := strings.CutPrefix(out.text, "theme: "); ok {
 			m.themeIdx = max(slices.Index(theme.Names(), name), 0)
 			m.k = newKit(m.dark, m.themeName())
+			currentTheme = m.themeName()
 		}
 		m.cur = m.specs[m.idx].build()
 	}
@@ -105,7 +115,10 @@ func (m Model) galleryKey(msg tea.KeyPressMsg) (Model, tea.Cmd, bool) {
 	case "ctrl+t":
 		m.themeIdx = (m.themeIdx + 1) % len(theme.Names())
 		m.k = newKit(m.dark, m.themeName())
-		m.toast = "theme: " + m.themeName()
+		currentTheme = m.themeName()
+		toast := "theme: " + m.themeName()
+		m = m.jump(m.idx) // theme pickers start on the new theme
+		m.toast = toast
 		return m, nil, true
 	case "ctrl+b":
 		m.dark = !m.dark
@@ -234,15 +247,19 @@ func (m Model) renderHeader() string {
 
 func (m Model) renderFooter() string {
 	k := m.k
-	left := " " + k.hints("tab", "next design", "shift+tab", "prev", "ctrl+e/w", "next/prev element",
-		"ctrl+r", "reset", "ctrl+t", "theme", "ctrl+b", "light/dark", "ctrl+c", "quit")
-	right := ""
+	line1 := " " + k.hints("tab", "next design", "shift+tab", "prev design", "ctrl+e/w", "next/prev element")
+	line2 := " " + k.hints("ctrl+r", "reset", "ctrl+t", "theme", "ctrl+b", "light/dark", "ctrl+c", "quit")
+	if m.w < minW || m.h < minH {
+		line1 = " " + k.Error.Render("Best at "+strconv.Itoa(minW)+"×"+strconv.Itoa(minH)+" or larger: some designs are cut off at this size.")
+	}
 	if m.toast != "" {
-		right = k.Accent.Bold(true).Render("→ "+m.toast) + " "
+		right := k.Accent.Bold(true).Render("→ "+m.toast) + " "
+		gap := m.w - lipgloss.Width(line2) - lipgloss.Width(right)
+		if gap >= 2 {
+			line2 += strings.Repeat(" ", gap) + right
+		} else {
+			line1 = truncate(" "+right, m.w)
+		}
 	}
-	gap := m.w - lipgloss.Width(left) - lipgloss.Width(right)
-	if gap < 1 {
-		return k.rule(m.w) + "\n" + truncate(left, m.w) + "\n" + right
-	}
-	return k.rule(m.w) + "\n" + left + strings.Repeat(" ", gap) + right
+	return k.rule(m.w) + "\n" + truncate(line1, m.w) + "\n" + truncate(line2, m.w)
 }

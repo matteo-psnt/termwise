@@ -106,7 +106,7 @@ func (v setupNumbered) view(k kit, w, _ int) string {
 		b.WriteString("  " + k.Bold.Render("Other providers") + "\n\n")
 	} else {
 		b.WriteString("  " + k.Bold.Render("Connect termwise to a model") + "\n")
-		b.WriteString("  " + k.Faint.Render("Sign in with ChatGPT to use your plan, or connect an API key for usage-based billing") + "\n\n")
+		b.WriteString("  " + k.Faint.Render("Use your ChatGPT plan, or an API key billed per use") + "\n\n")
 	}
 	for i, p := range f.provs {
 		title, desc := numberedText(p)

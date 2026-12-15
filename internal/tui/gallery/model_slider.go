@@ -97,7 +97,7 @@ func cloneMap(m map[string]int) map[string]int {
 func (v modelSlider) view(k kit, w, h int) string {
 	var b strings.Builder
 	b.WriteString(" " + k.Bold.Render("Select model") + "\n")
-	b.WriteString(" " + k.Faint.Render("Switch between models. Applies to this session and future ones unless you press s.") + "\n\n")
+	b.WriteString(" " + k.Faint.Render("Applies now and to future sessions; s keeps it to this one.") + "\n\n")
 	from, to := fit(v.c, h-10).window()
 	for i := from; i < to; i++ {
 		b.WriteString(v.line(k, v.list[i], i+1, i == v.c.pos, w) + "\n")

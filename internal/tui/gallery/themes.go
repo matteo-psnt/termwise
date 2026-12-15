@@ -1,6 +1,7 @@
 package gallery
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 
@@ -20,8 +21,9 @@ type themeToday struct{ todayList }
 
 func newThemeToday() variant {
 	names := theme.Names()
-	v := todayList{title: "Theme", subtitle: "Color scheme for the interface.", labels: names, what: "theme"}
-	v.c = cursor{n: len(names)}
+	cur := max(slices.Index(names, currentTheme), 0)
+	v := todayList{title: "Theme", subtitle: "Color scheme for the interface.", labels: names, what: "theme", current: cur}
+	v.c = cursor{n: len(names), pos: cur}
 	return themeToday{v}
 }
 
@@ -37,7 +39,9 @@ func (v themeToday) previewTheme() string { return v.labels[v.c.pos] }
 // the terminal is narrow. The rest of the screen keeps the current theme.
 type themeSplit struct{ c cursor }
 
-func newThemeSplit() variant { return themeSplit{c: cursor{n: len(theme.Names())}} }
+func newThemeSplit() variant {
+	return themeSplit{c: cursor{n: len(theme.Names()), pos: max(slices.Index(theme.Names(), currentTheme), 0)}}
+}
 
 func (v themeSplit) update(msg tea.Msg) (variant, tea.Cmd, *outcome) {
 	key, ok := msg.(tea.KeyPressMsg)
@@ -72,7 +76,7 @@ func (v themeSplit) view(k kit, w, _ int) string {
 			dot = k.Accent.Render("● ")
 			label = k.Accent.Render(label)
 		}
-		if i == 0 {
+		if n == currentTheme {
 			label += k.Faint.Render(" (current)")
 		}
 		list = append(list, dot+label)
@@ -80,10 +84,10 @@ func (v themeSplit) view(k kit, w, _ int) string {
 	left := strings.Join(list, "\n")
 	pk := newKit(k.dark, names[v.c.pos])
 	sample := lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(pk.border).Padding(0, 1).
-		Render(sampleChat(pk, 44))
+		Render(sampleChat(pk, 40))
 	right := k.Bold.Render("Preview") + "\n" + sample
 	var body string
-	if w >= 90 {
+	if w >= 78 {
 		body = lipgloss.JoinHorizontal(lipgloss.Top, lipgloss.NewStyle().Width(30).Render(left), right)
 	} else {
 		body = left + "\n\n" + right
@@ -126,6 +130,9 @@ func (v themeLive) refilter() themeLive {
 		}
 	}
 	v.c = cursor{n: len(v.names)}
+	if v.search.value == "" {
+		v.c.pos = max(slices.Index(v.names, currentTheme), 0)
+	}
 	return v
 }
 
@@ -171,7 +178,7 @@ func (v themeLive) view(k kit, w, _ int) string {
 	for i, n := range v.names {
 		label := theme.Get(n).Label
 		mark := ""
-		if n == theme.DefaultName {
+		if n == currentTheme {
 			mark = "●"
 		}
 		row := " " + label + strings.Repeat(" ", max(inner-2-lipgloss.Width(label)-lipgloss.Width(mark), 1)) + mark + " "
