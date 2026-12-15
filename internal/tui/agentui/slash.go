@@ -1,11 +1,15 @@
 package agentui
 
 import (
+	"cmp"
+	"context"
 	"fmt"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/matteo-psnt/termwise/internal/cliname"
+	"github.com/matteo-psnt/termwise/internal/provider"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -291,6 +295,12 @@ func configuredModelOptions(m Model) []slashOption {
 
 	var out []slashOption
 	for _, p := range providerOrder {
+		if live, ok := m.liveModels[p]; ok {
+			for _, md := range live {
+				out = append(out, slashOption{Label: cmp.Or(md.DisplayName, md.ID), Detail: p, Value: modelOptionFor(p, md.ID)})
+			}
+			continue
+		}
 		for _, md := range catalog.Models(p) {
 			label := md.Name
 			if label == "" {
@@ -416,4 +426,40 @@ func runHelp(m Model, _ []string) (tea.Model, tea.Cmd) {
 	m.appendThreadEntries(SystemEntry{Content: b.String()})
 	m.refreshViewport()
 	return m, nil
+}
+
+// liveModelsMsg carries a login-only provider's model list, which depends on
+// the signed-in account and so is not in the catalog.
+type liveModelsMsg struct {
+	provider string
+	models   []provider.Model
+}
+
+// fetchLiveModels asks each configured login-only provider (ChatGPT plan)
+// which models the account may use, for /model.
+func fetchLiveModels(cfgPath string) tea.Cmd {
+	if cfgPath == "" {
+		return nil
+	}
+	cfg, exists, err := config.LoadConfig(cfgPath)
+	if err != nil || !exists {
+		return nil
+	}
+	var cmds []tea.Cmd
+	for name, pc := range cfg.Providers {
+		info, ok := provider.Lookup(name)
+		if !ok || !info.LoginOnly {
+			continue
+		}
+		cmds = append(cmds, func() tea.Msg {
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			models, err := config.ListProviderModels(ctx, name, pc)
+			if err != nil || len(models) == 0 {
+				return nil
+			}
+			return liveModelsMsg{provider: name, models: models}
+		})
+	}
+	return tea.Batch(cmds...)
 }

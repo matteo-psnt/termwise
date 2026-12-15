@@ -12,6 +12,8 @@ import (
 
 	"github.com/matteo-psnt/termwise/internal/agent"
 	"github.com/matteo-psnt/termwise/internal/agent/agenttest"
+	"github.com/matteo-psnt/termwise/internal/config"
+	"github.com/matteo-psnt/termwise/internal/provider"
 )
 
 // withSession gives a test model a session on a scripted model that answers
@@ -180,5 +182,23 @@ func TestQuitMidTurnKeepsTheInterruptNote(t *testing.T) {
 	h := m.session.History()
 	if len(h) != 2 || h[1].Role != fantasy.MessageRoleUser {
 		t.Fatalf("history = %+v, want prompt then interrupt note", h)
+	}
+}
+
+func TestModelPickerUsesTheAccountsModels(t *testing.T) {
+	dir := t.TempDir()
+	path := dir + "/config.toml"
+	if err := config.SaveConfig(path, config.FileConfig{
+		SelectedProvider: "chatgpt",
+		Providers:        map[string]config.ProviderConfig{"chatgpt": {Auth: "chatgpt", Model: "gpt-6-luna"}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	m := newEventTestModel(t)
+	m.cfgPath, m.providerName = path, "chatgpt"
+	next, _ := m.Update(liveModelsMsg{provider: "chatgpt", models: []provider.Model{{ID: "gpt-6-sol", DisplayName: "GPT-6-Sol"}}})
+	opts := configuredModelOptions(next.(Model))
+	if len(opts) != 1 || opts[0].Label != "GPT-6-Sol" || opts[0].Value != "chatgpt/gpt-6-sol" {
+		t.Errorf("options = %+v", opts)
 	}
 }

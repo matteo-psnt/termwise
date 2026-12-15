@@ -3,6 +3,7 @@ package agentui
 import (
 	"context"
 	"fmt"
+	"maps"
 	"math"
 	"os"
 	"path/filepath"
@@ -188,7 +189,7 @@ func newModel(cfg modelConfig) Model {
 
 // Init implements tea.Model.
 func (m Model) Init() tea.Cmd {
-	cmds := []tea.Cmd{m.spin.Tick}
+	cmds := []tea.Cmd{m.spin.Tick, fetchLiveModels(m.cfgPath)}
 	if prompt := strings.TrimSpace(m.initialPrompt); prompt != "" {
 		cmds = append(cmds, func() tea.Msg { return initialPromptMsg{prompt: prompt} })
 	}
@@ -212,6 +213,13 @@ func (m Model) updateInner(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.handleSpinnerTick(msg)
 	case generationMsg:
 		return m.handleGenerationMsg(msg)
+	case liveModelsMsg:
+		live := make(map[string][]provider.Model, len(m.liveModels)+1)
+		maps.Copy(live, m.liveModels)
+		live[msg.provider] = msg.models
+		m.liveModels = live
+		return m, nil
+
 	case suggestionMsg:
 		return m.handleSuggestionMsg(msg)
 	case initialPromptMsg:

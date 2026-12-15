@@ -19,6 +19,9 @@ import (
 // active mode enum, pending tool, history search buffer, open slash picker)
 // stays on Model.
 type shell struct {
+	// liveModels holds model lists fetched from login-only providers.
+	liveModels map[string][]provider.Model
+
 	// Session config
 	model         fantasy.LanguageModel
 	session       *agent.Session
