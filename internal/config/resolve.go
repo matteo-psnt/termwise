@@ -182,6 +182,11 @@ func resolveKey(name string, pc ProviderConfig) (string, error) {
 		}
 		return key, nil
 
+	case "chatgpt":
+		// Sign in with ChatGPT: the provider fetches and refreshes its own
+		// token for each request (tw login chatgpt).
+		return "", nil
+
 	case "keychain":
 		if pc.KeychainEntry == "" {
 			return "", fmt.Errorf("auth is \"keychain\" but keychain_entry is not set in [providers.%s]", name)
@@ -194,7 +199,7 @@ func resolveKey(name string, pc ProviderConfig) (string, error) {
 
 	default:
 		return "", fmt.Errorf(
-			"unknown auth %q in [providers.%s]\n  Valid methods: env, cmd, keychain",
+			"unknown auth %q in [providers.%s]\n  Valid methods: env, cmd, keychain, chatgpt",
 			method, name,
 		)
 	}

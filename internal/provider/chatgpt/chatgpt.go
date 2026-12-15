@@ -45,6 +45,7 @@ func Register() {
 	provider.Register(provider.Info{
 		Name:        Name,
 		DisplayName: "ChatGPT plan",
+		LoginOnly:   true,
 		NewModel:    newModel,
 		ListModels:  listModels,
 		Options:     options,
@@ -136,7 +137,10 @@ type planTransport struct {
 func (t planTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	tok, err := token(req.Context())
 	if err != nil {
-		return nil, err
+		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			return nil, err
+		}
+		return nil, provider.NewError(provider.ErrAuth, err.Error(), err)
 	}
 	r := req.Clone(req.Context())
 	r.Header.Set("Authorization", "Bearer "+tok)
@@ -274,5 +278,18 @@ func planError(resp *http.Response) error {
 	} else {
 		pe.Detail = strings.TrimSpace(string(raw))
 	}
-	return pe
+	return provider.NewError(pe.kind(), pe.Error(), pe)
+}
+
+func (e *PlanError) kind() provider.ErrorKind {
+	switch {
+	case e.Code == "subscription_sharing_usage_limit_exceeded":
+		return provider.ErrRateLimit
+	case e.Status == http.StatusUnauthorized || e.Code == "subscription_sharing_user_not_eligible" ||
+		e.Code == "subscription_sharing_invalid_user":
+		return provider.ErrAuth
+	case e.Status == http.StatusNotFound:
+		return provider.ErrModelNotFound
+	}
+	return provider.ErrProvider
 }

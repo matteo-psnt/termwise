@@ -230,6 +230,10 @@ func (m Model) renderStatusLine() string {
 	leftStr := hints.Render(" "+m.workDir) +
 		sep + m.renderer.styles.StatusModel.Render(modelPart) +
 		sep + hints.Render(tokens+" tok ")
+	if m.providerName == "chatgpt" {
+		// OpenAI asks apps to say when requests draw on the user's plan.
+		leftStr += sep + hints.Render("Using ChatGPT plan ")
+	}
 
 	var rightStr string
 	if !m.copyToastUntil.IsZero() && time.Now().Before(m.copyToastUntil) {

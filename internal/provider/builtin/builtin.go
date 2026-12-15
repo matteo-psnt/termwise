@@ -4,6 +4,7 @@ package builtin
 
 import (
 	"github.com/matteo-psnt/termwise/internal/provider/anthropic"
+	"github.com/matteo-psnt/termwise/internal/provider/chatgpt"
 	"github.com/matteo-psnt/termwise/internal/provider/openaicompat"
 )
 
@@ -13,4 +14,5 @@ import (
 func init() {
 	anthropic.Register()
 	openaicompat.Register()
+	chatgpt.Register()
 }

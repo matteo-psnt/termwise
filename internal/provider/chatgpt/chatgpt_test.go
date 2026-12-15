@@ -175,8 +175,10 @@ func TestUsageLimitSurfacesAsAPlanError(t *testing.T) {
 	if !errors.As(err, &pe) || pe.Code != "subscription_sharing_usage_limit_exceeded" {
 		t.Fatalf("err = %v (%T)", err, err)
 	}
-	if !strings.Contains(pe.Error(), "chatgpt.com/settings/usage") {
-		t.Errorf("message = %q", pe.Error())
+	var mapped *provider.Error
+	if !errors.As(provider.MapError(err), &mapped) || mapped.Kind != provider.ErrRateLimit ||
+		!strings.Contains(mapped.Reason, "chatgpt.com/settings/usage") {
+		t.Errorf("mapped = %+v", mapped)
 	}
 }
 

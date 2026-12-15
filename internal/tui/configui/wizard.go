@@ -87,15 +87,13 @@ func newWizardModel(hasDarkBg bool, themeName string) wizardModel {
 	}
 }
 
-// availableProviders returns the provider list with already-configured ones removed.
+// availableProviders returns the provider list with already-configured ones
+// removed, and without providers that are set up by `tw login`.
 func (m wizardModel) availableProviders() []config.ProviderInfo {
 	all := config.ProviderInfos()
-	if len(m.exclude) == 0 {
-		return all
-	}
 	out := make([]config.ProviderInfo, 0, len(all))
 	for _, p := range all {
-		if !m.exclude[p.Name] {
+		if !m.exclude[p.Name] && !p.LoginOnly {
 			out = append(out, p)
 		}
 	}

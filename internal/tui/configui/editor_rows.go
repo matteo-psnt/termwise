@@ -143,11 +143,13 @@ func (m *editorModel) buildRows() {
 				hint:     "enter pick   ↑/↓ navigate   esc revert   q quit",
 			})
 		}
-		m.rows = append(m.rows,
-			editorRow{kind: rowProvAuth, provider: name, hint: "enter edit auth" + navTail},
-		)
+		if info, ok := provider.Lookup(name); !ok || !info.LoginOnly {
+			m.rows = append(m.rows,
+				editorRow{kind: rowProvAuth, provider: name, hint: "enter edit auth" + navTail},
+			)
+		}
 	}
-	if len(m.cfg.Providers) < len(config.ProviderInfos()) {
+	if m.canAddProvider() {
 		m.rows = append(m.rows, editorRow{kind: rowAddProvider, hint: "enter add provider" + navTail})
 	}
 	m.rows = append(m.rows, editorRow{kind: rowSectionHeader, label: "Settings"})
@@ -228,4 +230,15 @@ func describeAuth(providerName string, pc config.ProviderConfig) string {
 	default:
 		return method
 	}
+}
+
+// canAddProvider reports whether the add-provider wizard has anything to
+// offer: a provider that is not configured and is not set up by `tw login`.
+func (m editorModel) canAddProvider() bool {
+	for _, p := range config.ProviderInfos() {
+		if _, configured := m.cfg.Providers[p.Name]; !configured && !p.LoginOnly {
+			return true
+		}
+	}
+	return false
 }

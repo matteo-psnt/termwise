@@ -27,6 +27,9 @@ type Info struct {
 	// auth-method picker and prompt for a URL directly. True for self-hosted
 	// endpoints like Ollama.
 	NoAuth bool
+	// LoginOnly reports that credentials come from `tw login <name>`, not
+	// an API key, so key-based setup flows leave the provider out.
+	LoginOnly bool
 
 	// NewModel builds the fantasy language model the agent runs on.
 	NewModel func(Config) (fantasy.LanguageModel, error)

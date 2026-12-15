@@ -11,7 +11,8 @@ type FileConfig struct {
 
 // ProviderConfig holds per-provider connection, auth, and model settings.
 type ProviderConfig struct {
-	// Auth selects how the API key is resolved: "env", "cmd", or "keychain".
+	// Auth selects how the API key is resolved: "env", "cmd", "keychain",
+	// or "chatgpt" (Sign in with ChatGPT; chatgpt provider only).
 	// Defaults to "env" when empty.
 	Auth          string `toml:"auth,omitempty"`
 	EnvVar        string `toml:"env_var,omitempty"`

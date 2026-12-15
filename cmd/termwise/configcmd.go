@@ -622,6 +622,8 @@ func authSummary(providerName string, pc config.ProviderConfig) string {
 			return "keychain (not set)"
 		}
 		return "keychain (" + v + ")"
+	case "chatgpt":
+		return "Sign in with ChatGPT (" + cliname.Name() + " login chatgpt)"
 	default:
 		return method
 	}

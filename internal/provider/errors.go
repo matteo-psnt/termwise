@@ -26,7 +26,7 @@ func MapError(err error) error {
 	}
 	var already *Error
 	if errors.As(err, &already) {
-		return err
+		return already
 	}
 	var pe *fantasy.ProviderError
 	if errors.As(err, &pe) {

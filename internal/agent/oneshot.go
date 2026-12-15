@@ -11,7 +11,8 @@ import (
 
 // Complete sends one system prompt and one user message, with no tools and no
 // reasoning, and returns the reply text. Used for the safety judge and the
-// next-prompt suggestion, where a fast short answer is the point.
+// next-prompt suggestion, where a fast short answer is the point. It streams,
+// because the ChatGPT plan route accepts nothing else.
 func Complete(ctx context.Context, model fantasy.LanguageModel, system, prompt string, maxTokens int64) (string, error) {
 	call := fantasy.Call{
 		Prompt: fantasy.Prompt{
@@ -22,11 +23,23 @@ func Complete(ctx context.Context, model fantasy.LanguageModel, system, prompt s
 	if maxTokens > 0 {
 		call.MaxOutputTokens = &maxTokens
 	}
-	resp, err := model.Generate(ctx, call)
+	stream, err := model.Stream(ctx, call)
 	if err != nil {
 		return "", provider.MapError(err)
 	}
-	return strings.TrimSpace(resp.Content.Text()), nil
+	var text strings.Builder
+	for part := range stream {
+		switch part.Type {
+		case fantasy.StreamPartTypeTextDelta:
+			text.WriteString(part.Delta)
+		case fantasy.StreamPartTypeError:
+			return "", provider.MapError(part.Error)
+		}
+	}
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(text.String()), nil
 }
 
 const judgeSystemPrompt = `You are a safety classifier for bash commands. Respond with exactly one word: safe or unsafe.
