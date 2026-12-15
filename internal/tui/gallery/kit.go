@@ -62,16 +62,6 @@ func newKit(dark bool, themeName string) kit {
 	return k
 }
 
-// box is a rounded bordered panel, the shape the modal variants use.
-func (k kit) box(width int, body string) string {
-	return lipgloss.NewStyle().
-		Border(lipgloss.RoundedBorder()).
-		BorderForeground(k.border).
-		Padding(0, 1).
-		Width(width).
-		Render(body)
-}
-
 // hints renders "key desc · key desc" pairs.
 func (k kit) hints(pairs ...string) string {
 	parts := make([]string, 0, len(pairs)/2)

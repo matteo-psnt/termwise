@@ -7,25 +7,25 @@ import (
 )
 
 // renderPreview draws a mock termwise screen of height h: a short chat, the
-// input area and the status line. Inline variants take the input area's
-// place, the way /model's picker does today; overlay variants draw a box over
-// the chat.
+// input area and the status line. Inline looks take the input area's
+// place, the way /model's picker does today; overlay looks draw over the
+// chat.
 func (m Model) renderPreview(h int) string {
 	k := m.k
 	w := m.w
-	s := m.specs[m.idx]
+	l := m.look()
 	sep := k.Muted.Render(strings.Repeat("─", w))
 	status := m.statusLine()
 
-	if s.overlay {
+	if l.overlay() {
 		input := k.Faint.Render("› ") + k.Faint.Italic(true).Render("ask anything…")
 		chatH := max(h-4, 1)
 		screen := strings.Join([]string{fitBottom(m.chat(), chatH), sep, input, sep, status}, "\n")
-		box := m.cur.view(k, min(w-4, 76), h-2)
+		box := m.cur.view(k, l, min(w-4, 76), h-2)
 		return overlay(screen, box, w, h)
 	}
 
-	body := m.cur.view(k, w, h-3)
+	body := m.cur.view(k, l, w, h-3)
 	bodyH := lipgloss.Height(body)
 	chatH := max(h-bodyH-3, 0)
 	parts := []string{}

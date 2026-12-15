@@ -39,9 +39,7 @@ const (
 
 // method is one way to connect a provider.
 type method struct {
-	id    string // login, keychain, env, cmd, url
-	title string
-	desc  string
+	id string // login, keychain, env, url
 }
 
 type verifiedMsg struct{ ok bool }
@@ -53,22 +51,6 @@ func (f setupFlow) spinner() string { return spinFrames[f.frame%len(spinFrames)]
 
 func spinTick() tea.Cmd {
 	return tea.Tick(90*time.Millisecond, func(time.Time) tea.Msg { return spinMsg{} })
-}
-
-// defaultMethods is termwise's set: sign in where the provider supports it,
-// otherwise the three places a key can live.
-func defaultMethods(p fxProvider) []method {
-	switch p.Auth {
-	case "login":
-		return []method{{id: "login", title: "Sign in with ChatGPT", desc: "Uses your Plus or Pro plan's usage, no API key"}}
-	case "none":
-		return []method{{id: "url", title: "Server URL", desc: "Where Ollama is listening"}}
-	}
-	return []method{
-		{id: "keychain", title: "Paste a key", desc: "Saved in the macOS Keychain"},
-		{id: "env", title: "Read an environment variable", desc: "Uses $" + p.EnvVar + " from your shell"},
-		{id: "cmd", title: "Run a command", desc: "Prints the key, e.g. op read op://…"},
-	}
 }
 
 func newSetupFlow(methodsFor func(fxProvider) []method) setupFlow {

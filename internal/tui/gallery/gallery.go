@@ -11,34 +11,39 @@ import (
 	"github.com/matteo-psnt/termwise/internal/theme"
 )
 
-// variant is one design of one UI element. update returns a non-nil outcome
-// when the user finishes with it (picks, saves or cancels); the gallery shows
-// the outcome and starts the variant over.
+// variant is one part of the UI with its state. update returns a non-nil
+// outcome when the user finishes with it (picks, saves or cancels); the
+// gallery shows the outcome and starts the part over. view draws it in a
+// look; the look never changes the state, so switching looks keeps the
+// screen where it is.
 type variant interface {
 	update(msg tea.Msg) (variant, tea.Cmd, *outcome)
-	view(k kit, width, height int) string
+	view(k kit, l look, width, height int) string
 }
 
 type outcome struct{ text string }
 
 func done(text string) *outcome { return &outcome{text: text} }
 
-// spec describes a variant for the gallery's header.
-type spec struct {
-	element string
-	title   string
-	source  string // the apps the design comes from
-	notes   string // what is different about it
-	// overlay variants draw as a box over the chat instead of in the
-	// input row, which termwise's inline layout doesn't do today.
-	overlay bool
-	build   func() variant
+// part is one element of the UI the gallery shows in every look.
+type part struct {
+	name  string
+	tip   string
+	build func() variant
+}
+
+var parts = []part{
+	{"Model", "Short list first, every model behind \"Choose another model…\"", newModelPart},
+	{"Setup", "Type a key with \"bad\" in it to see a failure", newSetupPart},
+	{"Effort", "One slider", newEffortPart},
+	{"Theme", "Type to filter; the whole screen previews", newThemePart},
+	{"Ask", "Numbers answer directly; typing goes to your own answer", newAskPart},
+	{"Command", "Dismiss asks why, and that goes back to termwise", newCommandPart},
 }
 
 // Model is the gallery program.
 type Model struct {
-	specs    []spec
-	idx      int
+	pi, li   int // part, look
 	cur      variant
 	dark     bool
 	themeIdx int
@@ -47,28 +52,29 @@ type Model struct {
 	toast    string
 }
 
-// New returns the gallery with every variant registered.
+// New returns the gallery on the first part in the first look.
 func New() Model {
-	m := Model{specs: allSpecs(), dark: true}
+	m := Model{dark: true}
 	m.k = newKit(m.dark, m.themeName())
 	currentTheme = m.themeName()
-	m.cur = m.specs[0].build()
+	m.cur = parts[0].build()
 	return m
 }
 
 func (m Model) themeName() string { return theme.Names()[m.themeIdx] }
+func (m Model) look() look        { return looks[m.li] }
 
-// The smallest terminal every design fits in.
+// The smallest terminal every look fits in.
 const minW, minH = 100, 32
 
-// currentTheme is the gallery's theme, for the theme variants to start on
-// and mark as current. Set before every build.
+// currentTheme is the gallery's theme, for the theme part to start on and
+// mark as current.
 var currentTheme = theme.DefaultName
 
 // Init asks the terminal for its background so light/dark starts right.
 func (Model) Init() tea.Cmd { return tea.RequestBackgroundColor }
 
-// Update routes gallery keys and hands everything else to the variant.
+// Update routes gallery keys and hands everything else to the part.
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
@@ -93,7 +99,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.k = newKit(m.dark, m.themeName())
 			currentTheme = m.themeName()
 		}
-		m.cur = m.specs[m.idx].build()
+		m.cur = parts[m.pi].build()
 	}
 	return m, cmd
 }
@@ -103,22 +109,23 @@ func (m Model) galleryKey(msg tea.KeyPressMsg) (Model, tea.Cmd, bool) {
 	case "ctrl+c":
 		return m, tea.Quit, true
 	case "tab":
-		return m.jump(m.siblingIndex(+1)), nil, true
+		m.li = (m.li + 1) % len(looks)
+		return m, nil, true
 	case "shift+tab":
-		return m.jump(m.siblingIndex(-1)), nil, true
+		m.li = (m.li + len(looks) - 1) % len(looks)
+		return m, nil, true
 	case "ctrl+e":
-		return m.jump(m.elementIndex(+1)), nil, true
+		return m.jump((m.pi + 1) % len(parts)), nil, true
 	case "ctrl+w":
-		return m.jump(m.elementIndex(-1)), nil, true
+		return m.jump((m.pi + len(parts) - 1) % len(parts)), nil, true
 	case "ctrl+r":
-		return m.jump(m.idx), nil, true
+		return m.jump(m.pi), nil, true
 	case "ctrl+t":
 		m.themeIdx = (m.themeIdx + 1) % len(theme.Names())
 		m.k = newKit(m.dark, m.themeName())
 		currentTheme = m.themeName()
-		toast := "theme: " + m.themeName()
-		m = m.jump(m.idx) // theme pickers start on the new theme
-		m.toast = toast
+		m = m.jump(m.pi) // the theme part starts on the new theme
+		m.toast = "theme: " + m.themeName()
 		return m, nil, true
 	case "ctrl+b":
 		m.dark = !m.dark
@@ -130,71 +137,19 @@ func (m Model) galleryKey(msg tea.KeyPressMsg) (Model, tea.Cmd, bool) {
 }
 
 func (m Model) jump(i int) Model {
-	m.idx = i
-	m.cur = m.specs[i].build()
+	m.pi = i
+	m.cur = parts[i].build()
 	m.toast = ""
 	return m
 }
 
-// siblingIndex moves within the current element's variants, wrapping.
-func (m Model) siblingIndex(d int) int {
-	sib := m.siblings()
-	pos := 0
-	for i, s := range sib {
-		if s == m.idx {
-			pos = i
-		}
-	}
-	return sib[(pos+d+len(sib))%len(sib)]
-}
-
-func (m Model) siblings() []int {
-	var out []int
-	for i, s := range m.specs {
-		if s.element == m.specs[m.idx].element {
-			out = append(out, i)
-		}
-	}
-	return out
-}
-
-// elementIndex jumps to the first variant of the next or previous element.
-func (m Model) elementIndex(d int) int {
-	els := m.elements()
-	pos := 0
-	for i, e := range els {
-		if e == m.specs[m.idx].element {
-			pos = i
-		}
-	}
-	want := els[(pos+d+len(els))%len(els)]
-	for i, s := range m.specs {
-		if s.element == want {
-			return i
-		}
-	}
-	return 0
-}
-
-func (m Model) elements() []string {
-	var out []string
-	seen := map[string]bool{}
-	for _, s := range m.specs {
-		if !seen[s.element] {
-			seen[s.element] = true
-			out = append(out, s.element)
-		}
-	}
-	return out
-}
-
-// View draws the header, the mock termwise screen with the variant, and the
+// View draws the header, the mock termwise screen with the part, and the
 // gallery's key hints.
 func (m Model) View() tea.View {
 	if m.w == 0 {
 		return tea.NewView("")
 	}
-	// A theme picker that previews draws the whole gallery in its theme.
+	// The theme part draws the whole gallery in the theme under its cursor.
 	if p, ok := m.cur.(previewer); ok {
 		if name := p.previewTheme(); name != "" {
 			m.k = newKit(m.dark, name)
@@ -211,33 +166,31 @@ func (m Model) View() tea.View {
 
 func (m Model) renderHeader() string {
 	k := m.k
-	s := m.specs[m.idx]
 	var tabs []string
-	for _, e := range m.elements() {
-		if e == s.element {
-			tabs = append(tabs, k.Accent.Bold(true).Underline(true).Render(e))
+	for i, p := range parts {
+		if i == m.pi {
+			tabs = append(tabs, k.Accent.Bold(true).Underline(true).Render(p.name))
 		} else {
-			tabs = append(tabs, k.Faint.Render(e))
+			tabs = append(tabs, k.Faint.Render(p.name))
 		}
 	}
 	line1 := k.Bold.Render(" UI gallery  ") + strings.Join(tabs, k.Faint.Render("  │  "))
+	if tip := k.Faint.Render(parts[m.pi].tip + " "); m.w-lipgloss.Width(line1)-lipgloss.Width(tip) >= 4 {
+		line1 += strings.Repeat(" ", m.w-lipgloss.Width(line1)-lipgloss.Width(tip)) + tip
+	}
 
 	var letters []string
-	for n, i := range m.siblings() {
-		l := " " + string(rune('A'+n)) + " "
-		if i == m.idx {
+	for i := range looks {
+		l := " " + string(rune('A'+i)) + " "
+		if i == m.li {
 			letters = append(letters, k.Bar.Render(l))
 		} else {
 			letters = append(letters, k.Faint.Render(l))
 		}
 	}
-	line2 := " " + strings.Join(letters, "") + "  " + k.Bold.Render(s.title) +
-		k.Faint.Render("  — after "+s.source)
-	notes := s.notes
-	if s.overlay {
-		notes += " Draws over the chat, which needs a layout change."
-	}
-	wrapped := strings.Split(lipgloss.NewStyle().Width(m.w-2).Render(notes), "\n")
+	info := m.look().info()
+	line2 := " " + strings.Join(letters, "") + "  " + k.Bold.Render(info.name) + k.Faint.Render("  — "+info.anchor)
+	wrapped := strings.Split(lipgloss.NewStyle().Width(m.w-2).Render(info.notes), "\n")
 	if len(wrapped) > 2 {
 		wrapped = []string{wrapped[0], truncate(strings.TrimRight(wrapped[1], " ")+" "+wrapped[2], m.w-2)}
 	}
@@ -247,10 +200,10 @@ func (m Model) renderHeader() string {
 
 func (m Model) renderFooter() string {
 	k := m.k
-	line1 := " " + k.hints("tab", "next design", "shift+tab", "prev design", "ctrl+e/w", "next/prev element")
+	line1 := " " + k.hints("tab", "next look", "shift+tab", "prev look", "ctrl+e/w", "next/prev part")
 	line2 := " " + k.hints("ctrl+r", "reset", "ctrl+t", "theme", "ctrl+b", "light/dark", "ctrl+c", "quit")
 	if m.w < minW || m.h < minH {
-		line1 = " " + k.Error.Render("Best at "+strconv.Itoa(minW)+"×"+strconv.Itoa(minH)+" or larger: some designs are cut off at this size.")
+		line1 = " " + k.Error.Render("Best at "+strconv.Itoa(minW)+"×"+strconv.Itoa(minH)+" or larger: some looks are cut off at this size.")
 	}
 	if m.toast != "" {
 		right := k.Accent.Bold(true).Render("→ "+m.toast) + " "

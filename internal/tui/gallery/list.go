@@ -25,12 +25,6 @@ func (c cursor) wrapMove(d int) cursor {
 	return c.scroll()
 }
 
-func (c cursor) reset(n int) cursor {
-	c.n = n
-	c.pos = min(c.pos, max(n-1, 0))
-	return c.scroll()
-}
-
 func (c cursor) scroll() cursor {
 	if c.height <= 0 {
 		return c
