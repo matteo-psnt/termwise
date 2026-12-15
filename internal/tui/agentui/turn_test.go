@@ -8,6 +8,7 @@ import (
 	"charm.land/bubbles/v2/textarea"
 	"charm.land/bubbles/v2/viewport"
 	tea "charm.land/bubbletea/v2"
+	"charm.land/fantasy"
 
 	"github.com/matteo-psnt/termwise/internal/agent"
 	"github.com/matteo-psnt/termwise/internal/agent/agenttest"
@@ -163,5 +164,21 @@ func TestRenderCacheReusesUnchangedEntries(t *testing.T) {
 	}
 	if got := r.RenderThread(entries[:1], c); got != r.RenderThread(entries[:1], nil) {
 		t.Errorf("shrunk thread renders %q", got)
+	}
+}
+
+// Quitting mid-turn must save the interrupted note, or a resumed session
+// answers the abandoned prompt along with the next one.
+func TestQuitMidTurnKeepsTheInterruptNote(t *testing.T) {
+	m := newEventTestModel(t)
+	m.model = agenttest.New(agenttest.Step{Block: true})
+	m.startRun("long question")
+
+	m.cancel()
+	m.waitForRun()
+
+	h := m.session.History()
+	if len(h) != 2 || h[1].Role != fantasy.MessageRoleUser {
+		t.Fatalf("history = %+v, want prompt then interrupt note", h)
 	}
 }

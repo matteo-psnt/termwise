@@ -56,35 +56,52 @@ func newModel(name, defaultURL string, cfg provider.Config) (fantasy.LanguageMod
 // Reasoning effort is only sent to models the catalog says accept it.
 func options(name string) func(modelID, effort string) provider.CallOptions {
 	return func(modelID, effort string) provider.CallOptions {
-		if effort == "" {
-			return provider.CallOptions{MaxOutputTokens: maxOutputPlain}
-		}
-		md, ok := catalog.Lookup(name, modelID)
-		if !ok || !md.SupportsEffort() {
-			return provider.CallOptions{MaxOutputTokens: maxOutputPlain}
-		}
-		e := fopenai.ReasoningEffort(effort)
-		if name == "openai" {
-			summary := "auto"
-			return provider.CallOptions{
-				MaxOutputTokens: maxOutputThinking,
-				ProviderOptions: fantasy.ProviderOptions{
-					// Reasoning is not carried between steps: fantasy does not
-					// replay reasoning items on the Responses API with
-					// store=false, so asking for them encrypted buys nothing.
-					fopenai.Name: &fopenai.ResponsesProviderOptions{
-						ReasoningEffort:  &e,
-						ReasoningSummary: &summary,
-					},
-				},
-			}
-		}
+		return capOutput(name, modelID, requestOptions(name, modelID, effort))
+	}
+}
+
+// capOutput keeps the output cap within what the catalog says the model
+// allows, and sends no cap for models the catalog does not know (local
+// Ollama models, new releases): a cap above a small model's limit is a 400.
+func capOutput(name, modelID string, o provider.CallOptions) provider.CallOptions {
+	md, ok := catalog.Lookup(name, modelID)
+	if !ok || md.MaxOutput <= 0 {
+		o.MaxOutputTokens = 0
+	} else if o.MaxOutputTokens > int64(md.MaxOutput) {
+		o.MaxOutputTokens = int64(md.MaxOutput)
+	}
+	return o
+}
+
+func requestOptions(name, modelID, effort string) provider.CallOptions {
+	if effort == "" {
+		return provider.CallOptions{MaxOutputTokens: maxOutputPlain}
+	}
+	md, ok := catalog.Lookup(name, modelID)
+	if !ok || !md.SupportsEffort() {
+		return provider.CallOptions{MaxOutputTokens: maxOutputPlain}
+	}
+	e := fopenai.ReasoningEffort(effort)
+	if name == "openai" {
+		summary := "auto"
 		return provider.CallOptions{
 			MaxOutputTokens: maxOutputThinking,
 			ProviderOptions: fantasy.ProviderOptions{
-				name: &fcompat.ProviderOptions{ReasoningEffort: &e},
+				// Reasoning is not carried between steps: fantasy does not
+				// replay reasoning items on the Responses API with
+				// store=false, so asking for them encrypted buys nothing.
+				fopenai.Name: &fopenai.ResponsesProviderOptions{
+					ReasoningEffort:  &e,
+					ReasoningSummary: &summary,
+				},
 			},
 		}
+	}
+	return provider.CallOptions{
+		MaxOutputTokens: maxOutputThinking,
+		ProviderOptions: fantasy.ProviderOptions{
+			name: &fcompat.ProviderOptions{ReasoningEffort: &e},
+		},
 	}
 }
 

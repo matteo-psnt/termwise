@@ -253,9 +253,32 @@ func (m Model) clampAnchor() Model {
 func (m Model) quit() (tea.Model, tea.Cmd) {
 	m.suggestionCancel()
 	m.cancel()
+	m.waitForRun()
 	m.saveSession()
 	m.quitting = true
 	return m, tea.Quit
+}
+
+// quitWait bounds how long quitting waits for a cancelled run to unwind.
+const quitWait = time.Second
+
+// waitForRun drains a cancelled run's events until its channel closes, so the
+// history it leaves (the interrupted note included) is what gets saved.
+func (m *Model) waitForRun() {
+	if m.events == nil {
+		return
+	}
+	deadline := time.After(quitWait)
+	for {
+		select {
+		case _, ok := <-m.events:
+			if !ok {
+				return
+			}
+		case <-deadline:
+			return
+		}
+	}
 }
 
 // saveSession persists the current conversation to disk if a session ID is set.

@@ -33,6 +33,15 @@ func TestOptionsNoEffortSendsNothing(t *testing.T) {
 	}
 }
 
+func TestOutputCapFollowsTheCatalog(t *testing.T) {
+	if got := options("ollama")("llama3.2:latest", "").MaxOutputTokens; got != 0 {
+		t.Errorf("unknown model got cap %d, want none", got)
+	}
+	if got := capOutput("openai", "gpt-5.4-nano", provider.CallOptions{MaxOutputTokens: 1 << 30}).MaxOutputTokens; got <= 0 || got >= 1<<30 {
+		t.Errorf("cap = %d, want the catalog's max output", got)
+	}
+}
+
 // openaicompat reads its options under the provider's own name, not "openai".
 func TestOptionsCompatKeyedByProviderName(t *testing.T) {
 	co := options("groq")("openai/gpt-oss-120b", "high")
