@@ -1,6 +1,8 @@
 package anthropic
 
 import (
+	"github.com/matteo-psnt/termwise/internal/catalog"
+
 	"context"
 	"errors"
 	"fmt"
@@ -75,7 +77,13 @@ func (c *Client) Chat(ctx context.Context, req provider.ChatRequest) (*provider.
 	}
 
 	tools := toToolParams(req.Tools)
-	params := toParamsWithEffort(req.Model, req.System, msgs, tools, req.Effort)
+	// This client only sends effort levels; budget-style thinking (Haiku
+	// 4.5) is the fantasy path's job, so leave those models without it.
+	effort := req.Effort
+	if md, ok := catalog.Lookup("anthropic", req.Model); !ok || !md.SupportsEffort() {
+		effort = ""
+	}
+	params := toParamsWithEffort(req.Model, req.System, msgs, tools, effort)
 
 	msg, err := c.sdk.Messages.New(ctx, params)
 	if err != nil {

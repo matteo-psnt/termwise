@@ -193,7 +193,7 @@ func effortArgOptions(_ Model) []string {
 }
 
 func runEffort(m Model, args []string) (tea.Model, tea.Cmd) {
-	if md, ok := catalog.Lookup(m.providerName, m.modelID); !ok || !md.SupportsEffort() {
+	if md, ok := catalog.Lookup(m.providerName, m.modelID); !ok || !md.CanThink() {
 		name := m.modelShortName()
 		m.appendThreadEntries(ErrorEntry{
 			Content: "Reasoning effort isn't supported by " + name + " — pick a thinking-capable model with /model.",
@@ -229,7 +229,7 @@ func runEffort(m Model, args []string) (tea.Model, tea.Cmd) {
 // on cursor move, and again with the prior value on cancel to revert. An empty
 // or unrecognized value is treated as the default (stored as "").
 func previewEffort(m Model, value string) Model {
-	if md, ok := catalog.Lookup(m.providerName, m.modelID); !ok || !md.SupportsEffort() {
+	if md, ok := catalog.Lookup(m.providerName, m.modelID); !ok || !md.CanThink() {
 		return m
 	}
 	level := normalizeEffortInput(value)

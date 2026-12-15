@@ -69,12 +69,12 @@ func options(name string) func(modelID, effort string) provider.CallOptions {
 			return provider.CallOptions{
 				MaxOutputTokens: maxOutputThinking,
 				ProviderOptions: fantasy.ProviderOptions{
+					// Reasoning is not carried between steps: fantasy does not
+					// replay reasoning items on the Responses API with
+					// store=false, so asking for them encrypted buys nothing.
 					fopenai.Name: &fopenai.ResponsesProviderOptions{
 						ReasoningEffort:  &e,
 						ReasoningSummary: &summary,
-						// store is false, so reasoning only survives between
-						// steps if it comes back encrypted and is sent again.
-						Include: []fopenai.IncludeType{fopenai.IncludeReasoningEncryptedContent},
 					},
 				},
 			}

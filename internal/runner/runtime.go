@@ -7,19 +7,18 @@ import (
 	"os"
 	"strings"
 
+	"charm.land/fantasy"
 	"charm.land/glamour/v2"
 
-	"github.com/matteo-psnt/termwise/internal/agent"
 	"github.com/matteo-psnt/termwise/internal/config"
 	"github.com/matteo-psnt/termwise/internal/envcontext"
-	"github.com/matteo-psnt/termwise/internal/provider"
 	"github.com/matteo-psnt/termwise/internal/tty"
 )
 
 // runtimeContext is the resolved per-invocation environment shared by every
 // non-TUI entry point.
 type runtimeContext struct {
-	client       provider.AgentClient
+	model        fantasy.LanguageModel
 	providerName string
 	modelID      string
 	llmJudge     bool
@@ -56,10 +55,16 @@ func writeRenderedText(text string, isTTY bool) {
 	fmt.Println(text)
 }
 
+// finalOutput is what a headless run ends with: a proposed command, or text.
+type finalOutput struct {
+	Command bool
+	Content string
+}
+
 // writeFinalOutput prints a final agent response. Commands go out raw so they
 // can be piped or pasted; text is rendered as markdown on a terminal.
-func writeFinalOutput(output agent.FinalResponse, isTTY bool) error {
-	if output.Type == "command" {
+func writeFinalOutput(output finalOutput, isTTY bool) error {
+	if output.Command {
 		fmt.Println(output.Content)
 		return nil
 	}
@@ -78,12 +83,12 @@ func resolveRuntime() (runtimeContext, error) {
 	if err != nil {
 		return runtimeContext{}, err
 	}
-	client, err := config.NewClientFromResolved(rc)
+	model, err := config.NewModelFromResolved(rc)
 	if err != nil {
 		return runtimeContext{}, err
 	}
 	return runtimeContext{
-		client:       client,
+		model:        model,
 		providerName: rc.ProviderName,
 		modelID:      rc.Model,
 		llmJudge:     config.ResolveBoolSetting(cfg, "llm_judge"),

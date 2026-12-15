@@ -57,12 +57,16 @@ func options(modelID, effort string) provider.CallOptions {
 	if !ok || md.Thinking == catalog.ThinkingNever || md.Thinking == catalog.ThinkingNone {
 		return provider.CallOptions{MaxOutputTokens: maxOutputPlain}
 	}
+	// Newer models send empty thinking text unless a display is asked for,
+	// and fantasy's list of them does not cover every family (Haiku 5.5).
+	// Asking is accepted by every thinking model, so always ask.
+	display := fanthropic.ThinkingDisplaySummarized
 	if md.SupportsEffort() {
 		e := fanthropic.Effort(effort)
 		return provider.CallOptions{
 			MaxOutputTokens: maxOutputThinking,
 			ProviderOptions: fantasy.ProviderOptions{
-				fanthropic.Name: &fanthropic.ProviderOptions{Effort: &e},
+				fanthropic.Name: &fanthropic.ProviderOptions{Effort: &e, ThinkingDisplay: &display},
 			},
 		}
 	}
@@ -74,7 +78,8 @@ func options(modelID, effort string) provider.CallOptions {
 		MaxOutputTokens: budget + maxOutputPlain,
 		ProviderOptions: fantasy.ProviderOptions{
 			fanthropic.Name: &fanthropic.ProviderOptions{
-				Thinking: &fanthropic.ThinkingProviderOption{BudgetTokens: budget},
+				Thinking:        &fanthropic.ThinkingProviderOption{BudgetTokens: budget},
+				ThinkingDisplay: &display,
 			},
 		},
 	}

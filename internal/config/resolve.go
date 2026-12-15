@@ -1,6 +1,8 @@
 package config
 
 import (
+	"charm.land/fantasy"
+
 	"context"
 	"errors"
 	"fmt"
@@ -119,6 +121,15 @@ func ZeroConfigDefaults() (FileConfig, bool) {
 // Auth credentials must already be resolved in rc.
 func NewClientFromResolved(rc ResolvedConfig) (provider.AgentClient, error) {
 	return provider.NewClient(rc.ProviderName, provider.Config{
+		APIKey:  rc.APIKey,
+		Model:   rc.Model,
+		BaseURL: rc.BaseURL,
+	})
+}
+
+// NewModelFromResolved builds the fantasy language model for a resolved config.
+func NewModelFromResolved(rc ResolvedConfig) (fantasy.LanguageModel, error) {
+	return provider.NewModel(rc.ProviderName, provider.Config{
 		APIKey:  rc.APIKey,
 		Model:   rc.Model,
 		BaseURL: rc.BaseURL,

@@ -47,7 +47,13 @@ type Pricing struct {
 }
 
 // SupportsEffort reports whether the model takes a reasoning effort level.
+// A model can reason without one: Haiku 4.5 takes a token budget.
 func (m Model) SupportsEffort() bool { return len(m.EffortLevels) > 0 }
+
+// CanThink reports whether the model reasons, by effort level or by budget.
+func (m Model) CanThink() bool {
+	return m.Thinking == ThinkingAlways || m.Thinking == ThinkingToggleable || m.SupportsEffort()
+}
 
 // provider is one provider's models, in catwalk's display order.
 type provider struct {

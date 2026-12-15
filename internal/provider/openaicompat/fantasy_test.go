@@ -24,9 +24,6 @@ func TestOptionsOpenAIUsesResponsesReasoning(t *testing.T) {
 	if v.ReasoningSummary == nil {
 		t.Error("no reasoning summary requested; thinking would be invisible")
 	}
-	if len(v.Include) == 0 {
-		t.Error("encrypted reasoning not requested; it cannot round-trip with store=false")
-	}
 }
 
 func TestOptionsNoEffortSendsNothing(t *testing.T) {

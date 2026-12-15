@@ -181,12 +181,11 @@ var EffortLevels = []string{"low", "medium", "high"}
 const DefaultEffort = "medium"
 
 // EffectiveEffort returns the effort to send for a model on a given provider:
-// the configured value, or DefaultEffort for models that take an effort level,
-// or empty for the rest. A model can reason without taking an effort level —
-// Haiku 4.5 takes a token budget — and those get no effort here until the
-// provider layer can send a budget.
+// the configured value, or DefaultEffort for models that can think, or empty
+// for the rest. The provider turns it into an effort level or, for models
+// like Haiku 4.5 that take a token budget, a budget.
 func EffectiveEffort(provider, modelID, configured string) string {
-	if md, ok := catalog.Lookup(provider, modelID); !ok || !md.SupportsEffort() {
+	if md, ok := catalog.Lookup(provider, modelID); !ok || !md.CanThink() {
 		return ""
 	}
 	if configured != "" {

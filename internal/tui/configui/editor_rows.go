@@ -135,7 +135,7 @@ func (m *editorModel) buildRows() {
 			editorRow{kind: rowProvHeader, provider: name, hint: "enter set active" + navTail},
 			editorRow{kind: rowProvModel, provider: name, hint: "enter pick model" + navTail},
 		)
-		if md, ok := catalog.Lookup(name, m.cfg.Providers[name].Model); ok && md.SupportsEffort() {
+		if md, ok := catalog.Lookup(name, m.cfg.Providers[name].Model); ok && md.CanThink() {
 			m.rows = append(m.rows, editorRow{
 				kind:     rowProvEffort,
 				provider: name,
