@@ -1,6 +1,10 @@
 package openaicompat
 
-import "github.com/matteo-psnt/termwise/internal/provider"
+import (
+	"charm.land/fantasy"
+
+	"github.com/matteo-psnt/termwise/internal/provider"
+)
 
 // compatProvider describes one OpenAI-compatible endpoint. Slice order
 // determines display order in the registry.
@@ -19,7 +23,8 @@ var compatProviders = []compatProvider{
 	{name: "ollama", displayName: "Ollama (local)", defaultEnvVar: "", defaultURL: "http://localhost:11434/v1", noAuth: true},
 }
 
-func init() {
+// Register adds every OpenAI-compatible provider to the registry, in display order.
+func Register() {
 	for _, p := range compatProviders {
 		provider.Register(provider.Info{
 			Name:          p.name,
@@ -29,6 +34,11 @@ func init() {
 			Factory: func(cfg provider.Config) (provider.AgentClient, error) {
 				return New(p.name, p.defaultURL, cfg)
 			},
+			NewModel: func(cfg provider.Config) (fantasy.LanguageModel, error) {
+				return newModel(p.name, p.defaultURL, cfg)
+			},
+			ListModels: listModels(p.name, p.defaultURL),
+			Options:    options(p.name),
 		})
 	}
 }

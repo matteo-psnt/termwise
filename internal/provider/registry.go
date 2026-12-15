@@ -1,9 +1,21 @@
 package provider
 
-import "fmt"
+import (
+	"context"
+	"fmt"
+
+	"charm.land/fantasy"
+)
 
 // Factory constructs an AgentClient for a provider from a resolved Config.
 type Factory func(Config) (AgentClient, error)
+
+// CallOptions are the per-request settings a provider derives from the model
+// and the configured reasoning effort.
+type CallOptions struct {
+	ProviderOptions fantasy.ProviderOptions
+	MaxOutputTokens int64
+}
 
 // Info is a registered built-in provider. Carries display metadata plus the
 // factory used to construct a client.
@@ -17,6 +29,17 @@ type Info struct {
 	// endpoints like Ollama.
 	NoAuth  bool
 	Factory Factory
+
+	// NewModel builds the fantasy language model the agent runs on.
+	NewModel func(Config) (fantasy.LanguageModel, error)
+	// ListModels asks the provider which model IDs it serves.
+	ListModels func(context.Context, Config) ([]Model, error)
+	// Options returns the request settings for a model at an effort level
+	// ("" means reasoning off).
+	Options func(modelID, effort string) CallOptions
+	// MarkCache returns a copy of msgs with a prompt-cache breakpoint on the
+	// last message. Nil for providers that cache without being asked.
+	MarkCache func(msgs []fantasy.Message) []fantasy.Message
 }
 
 var (
@@ -68,6 +91,42 @@ func Names() []string {
 	out := make([]string, len(order))
 	copy(out, order)
 	return out
+}
+
+// NewModel builds the fantasy language model for the named provider.
+func NewModel(name string, cfg Config) (fantasy.LanguageModel, error) {
+	info, ok := Lookup(name)
+	if !ok || info.NewModel == nil {
+		return nil, fmt.Errorf("unknown provider %q — registered: %v", name, Names())
+	}
+	return info.NewModel(cfg)
+}
+
+// ListModels asks the named provider which models it serves.
+func ListModels(ctx context.Context, name string, cfg Config) ([]Model, error) {
+	info, ok := Lookup(name)
+	if !ok || info.ListModels == nil {
+		return nil, fmt.Errorf("unknown provider %q — registered: %v", name, Names())
+	}
+	return info.ListModels(ctx, cfg)
+}
+
+// Options returns the request settings for a model on the named provider.
+func Options(name, modelID, effort string) CallOptions {
+	info, ok := Lookup(name)
+	if !ok || info.Options == nil {
+		return CallOptions{}
+	}
+	return info.Options(modelID, effort)
+}
+
+// MarkCache applies the named provider's prompt-cache breakpoint, if it has one.
+func MarkCache(name string, msgs []fantasy.Message) []fantasy.Message {
+	info, ok := Lookup(name)
+	if !ok || info.MarkCache == nil {
+		return msgs
+	}
+	return info.MarkCache(msgs)
 }
 
 // NewClient constructs a client for the named provider via its registered factory.

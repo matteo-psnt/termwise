@@ -218,11 +218,11 @@ func ListProviderModels(ctx context.Context, name string, pc ProviderConfig) ([]
 	}
 	desc := modelCacheDescriptorFor(name, auth)
 	return defaultProviderModelsCache.getOrFetch(ctx, desc, func(ctx context.Context) ([]provider.Model, error) {
-		client, err := newProviderClientWithAuth(name, pc, auth)
-		if err != nil {
-			return nil, err
-		}
-		return client.ListModels(ctx)
+		return provider.ListModels(ctx, name, provider.Config{
+			APIKey:  auth.APIKey,
+			Model:   pc.Model,
+			BaseURL: auth.BaseURL,
+		})
 	})
 }
 
@@ -237,12 +237,4 @@ func CheckProviderConnectivity(ctx context.Context, name string, pc ProviderConf
 		return fmt.Errorf("no models returned by %s", name)
 	}
 	return nil
-}
-
-func newProviderClientWithAuth(name string, pc ProviderConfig, auth ResolvedAuth) (provider.AgentClient, error) {
-	return provider.NewClient(name, provider.Config{
-		APIKey:  auth.APIKey,
-		Model:   pc.Model,
-		BaseURL: auth.BaseURL,
-	})
 }
