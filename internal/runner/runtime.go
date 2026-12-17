@@ -8,11 +8,13 @@ import (
 	"strings"
 
 	"charm.land/fantasy"
-	"charm.land/glamour/v2"
+	"charm.land/lipgloss/v2"
 
 	"github.com/matteo-psnt/termwise/internal/config"
 	"github.com/matteo-psnt/termwise/internal/envcontext"
+	"github.com/matteo-psnt/termwise/internal/theme"
 	"github.com/matteo-psnt/termwise/internal/tty"
+	"github.com/matteo-psnt/termwise/internal/tui/look"
 )
 
 // runtimeContext is the resolved per-invocation environment shared by every
@@ -24,6 +26,7 @@ type runtimeContext struct {
 	llmJudge     bool
 	providerCfg  config.ProviderConfig
 	isTTY        bool
+	theme        string // settings.theme, for rendering replies
 	env          envcontext.Context
 }
 
@@ -44,12 +47,17 @@ func appendPromptStdin(prompt string) (string, error) {
 	return prompt + "\n\n" + strings.TrimRight(string(stdin), "\n"), nil
 }
 
-func writeRenderedText(text string, isTTY bool) {
+// markdownWidth is where tw ask wraps replies, as glamour does by default.
+const markdownWidth = 80
+
+func writeRenderedText(text string, isTTY bool, themeName string) {
 	if isTTY {
-		rendered, err := glamour.Render(text, "auto")
-		if err == nil {
-			fmt.Print(rendered)
-			return
+		dark := lipgloss.HasDarkBackground(os.Stdin, os.Stdout)
+		if gr, err := look.NewMarkdown(dark, theme.Get(themeName), markdownWidth); err == nil {
+			if rendered, err := gr.Render(text); err == nil {
+				fmt.Print(rendered)
+				return
+			}
 		}
 	}
 	fmt.Println(text)
@@ -63,12 +71,12 @@ type finalOutput struct {
 
 // writeFinalOutput prints a final agent response. Commands go out raw so they
 // can be piped or pasted; text is rendered as markdown on a terminal.
-func writeFinalOutput(output finalOutput, isTTY bool) error {
+func writeFinalOutput(output finalOutput, isTTY bool, themeName string) error {
 	if output.Command {
 		fmt.Println(output.Content)
 		return nil
 	}
-	writeRenderedText(output.Content, isTTY)
+	writeRenderedText(output.Content, isTTY, themeName)
 	return nil
 }
 
@@ -94,6 +102,7 @@ func resolveRuntime() (runtimeContext, error) {
 		llmJudge:     config.ResolveBoolSetting(cfg, "llm_judge"),
 		providerCfg:  cfg.Providers[rc.ProviderName],
 		isTTY:        tty.IsTerminal(os.Stdout),
+		theme:        cfg.Settings.Theme,
 		env:          envcontext.Detect(context.Background(), envcontext.Options{ShellHistory: config.ResolveBoolSetting(cfg, "shell_context")}),
 	}, nil
 }

@@ -44,7 +44,7 @@ func Ask(ctx context.Context, prompt string) error {
 	if err != nil {
 		return err
 	}
-	return writeFinalOutput(output, rt.isTTY)
+	return writeFinalOutput(output, rt.isTTY, rt.theme)
 }
 
 func newAskSession(rt runtimeContext) *agent.Session {

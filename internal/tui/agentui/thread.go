@@ -5,7 +5,6 @@ import (
 	"strings"
 
 	"charm.land/glamour/v2"
-	"charm.land/glamour/v2/styles"
 	"charm.land/lipgloss/v2"
 
 	"github.com/matteo-psnt/termwise/internal/theme"
@@ -25,30 +24,12 @@ type Renderer struct {
 }
 
 func newRenderer(hasDarkBg bool, palette theme.Palette, width int) Renderer {
-	cfg := styles.LightStyleConfig
-	if hasDarkBg {
-		cfg = styles.DarkStyleConfig
-	}
-	var zero uint
-	cfg.Document.Margin = &zero
-
-	// glamour's default style configs prefix H2-H6 with their literal markdown
-	// ("## ", "### "), which renders as visible punctuation in the thread. The
-	// system prompt used to work around this by telling the model to avoid
-	// anything below H1; clearing the prefixes fixes it at the source. Weight
-	// and colour still separate the levels.
-	cfg.H2.Prefix = ""
-	cfg.H3.Prefix = ""
-	cfg.H4.Prefix = ""
-	cfg.H5.Prefix = ""
-	cfg.H6.Prefix = ""
-
 	// Wrap to the viewport. WithWordWrap(0) disables wrapping entirely, which
 	// left every paragraph longer than the pane clipped mid-word at the right
 	// edge — the text was not just unwrapped, it was gone. Width is 0 before the
 	// first WindowSizeMsg; glamour treats that as "no wrapping", which is the
 	// right behaviour until the real width arrives and the renderer is rebuilt.
-	gr, _ := glamour.NewTermRenderer(glamour.WithStyles(cfg), glamour.WithWordWrap(width))
+	gr, _ := look.NewMarkdown(hasDarkBg, palette, width)
 	return Renderer{
 		styles:  newStyles(hasDarkBg, palette),
 		look:    look.New(hasDarkBg, palette),
