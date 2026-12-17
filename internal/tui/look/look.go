@@ -17,6 +17,7 @@ import (
 
 // Styles are the colours of one theme on one background.
 type Styles struct {
+	dark                 bool
 	accent, border, errc color.Color
 
 	Accent  lipgloss.Style
@@ -30,13 +31,33 @@ type Styles struct {
 func New(dark bool, p theme.Palette) Styles {
 	ld := lipgloss.LightDark(dark)
 	res := func(c theme.Color) color.Color { return ld(lipgloss.Color(c.Light), lipgloss.Color(c.Dark)) }
-	s := Styles{accent: res(p.Accent), border: res(p.Border), errc: res(p.Error)}
+	s := Styles{dark: dark, accent: res(p.Accent), border: res(p.Border), errc: res(p.Error)}
 	s.Accent = lipgloss.NewStyle().Foreground(s.accent)
 	s.Bold = lipgloss.NewStyle().Bold(true)
 	s.Faint = lipgloss.NewStyle().Faint(true)
 	s.Success = lipgloss.NewStyle().Foreground(res(p.Success))
 	s.Error = lipgloss.NewStyle().Foreground(s.errc)
 	return s
+}
+
+// Swatches shows a palette as four dots: the first four different colours
+// among its accent, success, error, keyword, link, type and number, on this
+// background.
+func (s Styles) Swatches(p theme.Palette) string {
+	seen := map[string]bool{}
+	dots := make([]string, 0, 4)
+	for _, c := range []theme.Color{p.Accent, p.Success, p.Error, p.Syntax.Keyword, p.Markdown.Link, p.Syntax.Type, p.Syntax.Number} {
+		v := c.Light
+		if s.dark {
+			v = c.Dark
+		}
+		if seen[v] || len(dots) == 4 {
+			continue
+		}
+		seen[v] = true
+		dots = append(dots, lipgloss.NewStyle().Foreground(lipgloss.Color(v)).Render("●"))
+	}
+	return strings.Join(dots, " ")
 }
 
 // Panel is a titled block: a title, an optional subtitle, the body and a
@@ -108,6 +129,7 @@ type Item struct {
 	Title   string
 	Desc    string // second line
 	Badge   string // after the title; one starting with ✓ draws as success
+	Swatch  string // drawn as given right after the title, e.g. Styles.Swatches
 	Current bool   // marks the row as the setting in use
 	Key     string // letter shortcut, shown in brackets
 	// Input, when set, is a text field drawn in place of the title (see
@@ -147,6 +169,9 @@ func (s Styles) List(items []Item, at, first, total int) []string {
 			} else {
 				head = s.Accent.Render(num + box + it.Title)
 			}
+		}
+		if it.Swatch != "" {
+			head += "  " + it.Swatch
 		}
 		if it.Current {
 			head += s.Faint.Render(" (current)")

@@ -12,6 +12,7 @@ import (
 
 	"github.com/matteo-psnt/termwise/internal/cliname"
 	"github.com/matteo-psnt/termwise/internal/provider"
+	"github.com/matteo-psnt/termwise/internal/tui/look"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -161,6 +162,16 @@ func (m Model) dispatchSlashCommand(text string) (tea.Model, tea.Cmd) {
 
 func themeArgOptions(_ Model) []string { return theme.Names() }
 
+// themeOptions lists the themes with their colours as swatches.
+func themeOptions(s look.Styles) []slashOption {
+	all := theme.All()
+	out := make([]slashOption, 0, len(all))
+	for _, p := range all {
+		out = append(out, slashOption{Label: p.Label, Value: p.Name, Swatch: s.Swatches(p)})
+	}
+	return out
+}
+
 // runTheme opens the theme picker, or applies a named theme directly.
 //
 // Theme is the most visible setting there is, and it sits behind /config
@@ -168,11 +179,7 @@ func themeArgOptions(_ Model) []string { return theme.Names() }
 // through to the model as an ordinary prompt.
 func runTheme(m Model, args []string) (tea.Model, tea.Cmd) {
 	if len(args) == 0 {
-		opts := make([]slashOption, 0, len(theme.Names()))
-		for _, n := range theme.Names() {
-			opts = append(opts, slashOption{Label: theme.Label(n), Value: n})
-		}
-		p := newSlashPicker("/theme", "Theme", "", opts, m.themeName)
+		p := newSlashPicker("/theme", "Theme", "", themeOptions(m.renderer.look), m.themeName)
 		p.filterable = true
 		return m.openSlashPicker(p)
 	}

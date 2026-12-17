@@ -17,6 +17,7 @@ type slashOption struct {
 	Label  string
 	Detail string
 	Badge  string // short dimmed note after the label
+	Swatch string // drawn as given after the label
 	Value  string
 }
 
@@ -208,7 +209,7 @@ func (p slashPicker) View(r Renderer) string {
 		from, to := look.Window(p.cursor, len(rows), pickerRows)
 		items := make([]look.Item, 0, to-from)
 		for _, o := range rows[from:to] {
-			items = append(items, look.Item{Title: o.Label, Desc: o.Detail, Badge: o.Badge, Current: o.Value != "" && o.Value == p.current})
+			items = append(items, look.Item{Title: o.Label, Desc: o.Detail, Badge: o.Badge, Swatch: o.Swatch, Current: o.Value != "" && o.Value == p.current})
 		}
 		panel.Body = append(panel.Body, s.List(items, p.cursor-from, from, len(rows))...)
 	}

@@ -58,7 +58,7 @@ func openConfigValuePicker(m Model, def config.SettingDef) Model {
 		m.configEditor.phase = configPhaseCapture
 		return m
 	}
-	opts := valuePickerOptions(def)
+	opts := valuePickerOptions(m, def)
 	if opts == nil {
 		return m
 	}

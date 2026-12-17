@@ -45,7 +45,8 @@ func (m themePickerModel) Update(msg tea.Msg) (themePickerModel, tea.Cmd) {
 	}
 	palettes := theme.All()
 	n := len(palettes)
-	switch numberKey(key.String(), &m.cursor, n, 0, n) {
+	from, to := look.Window(m.cursor, n, listRows)
+	switch numberKey(key.String(), &m.cursor, n, from, to) {
 	case "esc", "b":
 		m.cancelled = true
 		m.done = true
@@ -71,9 +72,10 @@ func (m themePickerModel) View() string {
 	palettes := theme.All()
 	items := make([]look.Item, len(palettes))
 	for i, p := range palettes {
-		items[i] = look.Item{Title: p.Label, Current: p.Name == m.prev}
+		items[i] = look.Item{Title: p.Label, Swatch: s.Swatches(p), Current: p.Name == m.prev}
 	}
-	return s.Panel(look.Panel{Title: "Theme", Body: s.List(items, m.cursor, 0, len(items))}, panelWidth)
+	from, to := look.Window(m.cursor, len(items), listRows)
+	return s.Panel(look.Panel{Title: "Theme", Body: s.List(items[from:to], m.cursor-from, from, len(items))}, panelWidth)
 }
 
 func themeIndex(name string) int {

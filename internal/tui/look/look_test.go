@@ -55,3 +55,21 @@ func TestWindowKeepsPosVisible(t *testing.T) {
 		}
 	}
 }
+
+// Every theme shows four different colours, light and dark.
+func TestSwatchesShowFourDifferentColours(t *testing.T) {
+	for _, dark := range []bool{true, false} {
+		s := New(dark, theme.Get(theme.DefaultName))
+		for _, p := range theme.All() {
+			got := s.Swatches(p)
+			dots := strings.Split(got, " ")
+			seen := map[string]bool{}
+			for _, d := range dots {
+				seen[d] = true
+			}
+			if len(dots) != 4 || len(seen) != 4 {
+				t.Errorf("%s dark=%v: %q", p.Name, dark, got)
+			}
+		}
+	}
+}
