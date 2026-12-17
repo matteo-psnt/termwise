@@ -89,3 +89,11 @@ func TestSlashPickerViewIsLookB(t *testing.T) {
 		}
 	}
 }
+
+func TestTokensLabel(t *testing.T) {
+	for n, want := range map[int]string{200_000: "200K", 1_000_000: "1M", 1_048_576: "1M", 1_100_000: "1.1M"} {
+		if got := tokensLabel(n); got != want {
+			t.Errorf("tokensLabel(%d) = %q, want %q", n, got, want)
+		}
+	}
+}
