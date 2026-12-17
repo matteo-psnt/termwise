@@ -55,17 +55,21 @@ const MaxWidth = 84
 // Inner is the content width of a panel drawn in w columns.
 func Inner(w int) int { return max(min(w-4, MaxWidth), 10) }
 
-// Panel draws p in w columns, indented by two.
+// Panel draws p in w columns, indented by two. A panel without a title is
+// just its body and hints.
 func (s Styles) Panel(p Panel, w int) string {
-	title := s.Bold.Render(p.Title)
-	if p.Danger {
-		title = s.Error.Bold(true).Render(p.Title)
+	var lines []string
+	if p.Title != "" {
+		title := s.Bold.Render(p.Title)
+		if p.Danger {
+			title = s.Error.Bold(true).Render(p.Title)
+		}
+		lines = append(lines, title)
+		if p.Sub != "" {
+			lines = append(lines, s.Faint.Render(p.Sub))
+		}
+		lines = append(lines, "")
 	}
-	lines := []string{title}
-	if p.Sub != "" {
-		lines = append(lines, s.Faint.Render(p.Sub))
-	}
-	lines = append(lines, "")
 	lines = append(lines, p.Body...)
 	if h := s.Hints(p.Hints...); h != "" {
 		lines = append(lines, "", h)
