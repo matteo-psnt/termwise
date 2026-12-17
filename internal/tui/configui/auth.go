@@ -2,12 +2,12 @@ package configui
 
 import (
 	"os"
-	"strings"
 
 	"charm.land/bubbles/v2/textinput"
 
 	"github.com/matteo-psnt/termwise/internal/config"
 	"github.com/matteo-psnt/termwise/internal/provider"
+	"github.com/matteo-psnt/termwise/internal/tui/look"
 )
 
 var authMethods = []struct {
@@ -34,7 +34,6 @@ func buildAuthInputConfig(providerName, method string) authInputConfig {
 	if provider.HasNoAuth(providerName) {
 		return authInputConfig{
 			Label:       "Base URL",
-			Hint:        "leave blank for default (" + defaultOllamaBaseURL + ")",
 			Fallback:    defaultOllamaBaseURL,
 			Placeholder: defaultOllamaBaseURL,
 		}
@@ -44,20 +43,19 @@ func buildAuthInputConfig(providerName, method string) authInputConfig {
 		def := config.DefaultEnvVar(providerName)
 		return authInputConfig{
 			Label:       "Environment variable name",
-			Hint:        "the env var that holds your API key",
 			Fallback:    def,
 			Placeholder: def,
 		}
 	case "cmd":
 		return authInputConfig{
 			Label:       "Shell command",
-			Hint:        "command whose stdout is the API key",
+			Hint:        "Prints the API key",
 			Placeholder: "op read op://vault/item/field",
 		}
 	case "keychain":
 		return authInputConfig{
 			Label:       "API key",
-			Hint:        "will be stored securely in macOS Keychain",
+			Hint:        "Saved in the macOS Keychain",
 			Placeholder: "sk-...",
 			EchoMode:    textinput.EchoPassword,
 		}
@@ -71,24 +69,25 @@ func envVarDetected(providerName string) bool {
 	return defVar != "" && os.Getenv(defVar) != ""
 }
 
-// renderAuthMethodRows renders the auth method picker list.
-// currentMethod: show "(current)" badge on the matching row.
-// showDetected: show ● next to env if the default env var is set.
-func renderAuthMethodRows(providerName string, cursor int, currentMethod string, showDetected bool, styles configStyles) string {
-	var b strings.Builder
+// authMethodItems lists the auth methods. currentMethod is marked current;
+// showDetected notes a default env var that is already set.
+func authMethodItems(providerName, currentMethod string, showDetected bool) []look.Item {
+	items := make([]look.Item, len(authMethods))
 	for i, a := range authMethods {
-		badges := ""
-		if a.id == currentMethod {
-			badges += " " + styles.Dim.Render("(current)")
-		}
+		items[i] = look.Item{Title: a.label, Current: a.id == currentMethod}
 		if showDetected && a.id == "env" && envVarDetected(providerName) {
-			badges += "  " + styles.Success.Render("●")
-		}
-		if i == cursor {
-			b.WriteString(styles.Selected.Render("▶ "+a.label) + badges + "\n")
-		} else {
-			b.WriteString(styles.Normal.Render("  "+a.label) + badges + "\n")
+			items[i].Badge = "✓ " + config.DefaultEnvVar(providerName) + " is set"
 		}
 	}
-	return b.String()
+	return items
+}
+
+// newValueInput is the text field for a key, variable, command or URL, sized
+// to sit inside a look field.
+func newValueInput() textinput.Model {
+	ti := textinput.New()
+	ti.CharLimit = 256
+	ti.Prompt = ""
+	ti.SetWidth(64)
+	return ti
 }

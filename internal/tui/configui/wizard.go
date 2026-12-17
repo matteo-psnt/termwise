@@ -1,8 +1,11 @@
 package configui
 
 import (
+	"cmp"
 	"context"
 	"fmt"
+	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -10,10 +13,11 @@ import (
 	"charm.land/bubbles/v2/textinput"
 
 	tea "charm.land/bubbletea/v2"
-	"charm.land/lipgloss/v2"
 
+	"github.com/matteo-psnt/termwise/internal/catalog"
 	"github.com/matteo-psnt/termwise/internal/config"
 	"github.com/matteo-psnt/termwise/internal/provider"
+	"github.com/matteo-psnt/termwise/internal/tui/look"
 )
 
 // ---------------------------------------------------------------------------
@@ -24,7 +28,6 @@ type wizardStep int
 
 const (
 	wizPickProvider wizardStep = iota
-	wizPickAuth
 	wizEnterValue
 	wizWorking
 	wizPickModel
@@ -45,6 +48,8 @@ type wizardModel struct {
 
 	step   wizardStep
 	cursor int
+	// other is set while the "Other providers" list is shown.
+	other bool
 
 	// selections
 	provider   string // e.g. "anthropic"
@@ -62,6 +67,9 @@ type wizardModel struct {
 
 	// final result — set when saved
 	Result *config.FileConfig
+	// SignIn is set when the user chose Sign in with ChatGPT, which runs
+	// after the TUI closes.
+	SignIn bool
 
 	// done is set when the wizard exits (quit or completed) so that an
 	// embedding editor model can detect the exit without inspecting tea.Cmd.
@@ -76,8 +84,7 @@ func newWizardModel(hasDarkBg bool, themeName string) wizardModel {
 	sp := spinner.New()
 	sp.Spinner = spinner.Dot
 
-	ti := textinput.New()
-	ti.CharLimit = 256
+	ti := newValueInput()
 
 	return wizardModel{
 		styles: newStylesForTheme(hasDarkBg, themeName),
@@ -87,25 +94,66 @@ func newWizardModel(hasDarkBg bool, themeName string) wizardModel {
 	}
 }
 
-// availableProviders returns the provider list with already-configured ones
-// removed, and without providers that are set up by `tw login`.
-func (m wizardModel) availableProviders() []config.ProviderInfo {
-	all := config.ProviderInfos()
-	out := make([]config.ProviderInfo, 0, len(all))
-	for _, p := range all {
-		if !m.exclude[p.Name] && !p.LoginOnly {
-			out = append(out, p)
-		}
-	}
-	return out
+// wizardTop are the ways in listed first; the rest are under "Other
+// providers".
+var wizardTop = []string{chatgptName, "anthropic", "openai"}
+
+const (
+	chatgptName = "chatgpt"
+	// otherRow stands for the "Other providers" row.
+	otherRow = ""
+)
+
+// wizardRows returns the provider names to list now: the main ways in plus
+// the "Other providers" row, or the other providers. Configured providers
+// are left out.
+func (m wizardModel) wizardRows() []string {
+	rows, _ := m.wizardList()
+	return rows
 }
 
-func (m wizardModel) selectedProvider() (config.ProviderInfo, bool) {
-	providers := m.availableProviders()
-	if len(providers) == 0 || m.cursor < 0 || m.cursor >= len(providers) {
-		return config.ProviderInfo{}, false
+// wizardList is wizardRows, also reporting whether it is the other
+// providers.
+func (m wizardModel) wizardList() ([]string, bool) {
+	var top, rest []string
+	for _, p := range config.ProviderInfos() {
+		if m.exclude[p.Name] {
+			continue
+		}
+		switch {
+		case slices.Contains(wizardTop, p.Name):
+			top = append(top, p.Name)
+		case !p.LoginOnly:
+			rest = append(rest, p.Name)
+		}
 	}
-	return providers[m.cursor], true
+	// With the main ways in all set up, the other providers are the list.
+	if m.other || len(top) == 0 {
+		return rest, true
+	}
+	slices.SortFunc(top, func(a, b string) int { return slices.Index(wizardTop, a) - slices.Index(wizardTop, b) })
+	if len(rest) > 0 {
+		top = append(top, otherRow)
+	}
+	return top, false
+}
+
+// wizardRowText is a row's title and the line under it.
+func wizardRowText(name string) (string, string) {
+	switch name {
+	case chatgptName:
+		return "Sign in with ChatGPT", "Uses your Plus or Pro plan"
+	case "anthropic":
+		return "Anthropic API key", "Claude models"
+	case "openai":
+		return "OpenAI API key", "GPT models"
+	case otherRow:
+		return "Other providers", ""
+	}
+	if provider.HasNoAuth(name) {
+		return providerDisplay(name), ""
+	}
+	return providerDisplay(name) + " API key", ""
 }
 
 // ---------------------------------------------------------------------------
@@ -141,7 +189,7 @@ func (m wizardModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		m.apiModels = msg.models
-		m.cursor = 0
+		m.cursor = max(slices.IndexFunc(m.apiModels, func(md provider.Model) bool { return md.ID == catalog.DefaultModel(m.provider) }), 0)
 		m.step = wizPickModel
 		return m, nil
 
@@ -163,8 +211,6 @@ func (m wizardModel) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	switch m.step {
 	case wizPickProvider:
 		return m.handlePickProviderKey(msg)
-	case wizPickAuth:
-		return m.handlePickAuthKey(msg)
 	case wizEnterValue:
 		return m.handleEnterValueKey(msg)
 	case wizPickModel:
@@ -180,69 +226,53 @@ func (m wizardModel) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 }
 
 func (m wizardModel) handlePickProviderKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
-	providers := m.availableProviders()
-
-	switch msg.String() {
-	case "q", "ctrl+c", "esc":
-		m.done = true
-		return m, tea.Quit
-	case "up", "k":
-		if m.cursor > 0 {
-			m.cursor--
-		}
-	case "down", "j":
-		if m.cursor < len(providers)-1 {
-			m.cursor++
-		}
-	case "enter", " ":
-		selected, ok := m.selectedProvider()
-		if !ok {
-			return m, nil
-		}
-
-		m.provider = selected.Name
-		m.cursor = 0
-		if provider.HasNoAuth(m.provider) {
-			m.authMethod = "env"
-			m.setupEnterValue()
-			m.step = wizEnterValue
-			return m, nil
-		}
-
-		m.step = wizPickAuth
+	rows := m.wizardRows()
+	k := msg.String()
+	if n, err := strconv.Atoi(k); err == nil && n >= 1 && n <= len(rows) {
+		m.cursor = n - 1
+		k = "enter"
 	}
-
-	return m, nil
-}
-
-func (m wizardModel) handlePickAuthKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
-	switch msg.String() {
+	switch k {
 	case "q", "ctrl+c":
 		m.done = true
 		return m, tea.Quit
-	case "b", "esc":
-		m.cursor = 0
-		m.step = wizPickProvider
+	case "esc":
+		if m.other {
+			m.other = false
+			m.cursor = len(m.wizardRows()) - 1
+			return m, nil
+		}
+		m.done = true
+		return m, tea.Quit
 	case "up", "k":
-		if m.cursor > 0 {
-			m.cursor--
-		}
+		m.cursor = max(m.cursor-1, 0)
 	case "down", "j":
-		if m.cursor < len(authMethods)-1 {
-			m.cursor++
+		m.cursor = min(m.cursor+1, len(rows)-1)
+	case "enter":
+		if len(rows) == 0 {
+			return m, nil
 		}
-	case "enter", " ":
-		m.authMethod = authMethods[m.cursor].id
-		m.cursor = 0
-		m.setupEnterValue()
-		if m.authMethod == "env" && envVarDetected(m.provider) {
-			m.input.Blur()
-			m.step = wizWorking
-			return m, tea.Batch(m.spin.Tick, m.fetchModelsCmd())
+		switch name := rows[m.cursor]; name {
+		case otherRow:
+			m.other = true
+			m.cursor = 0
+		case chatgptName:
+			m.SignIn = true
+			m.done = true
+			return m, tea.Quit
+		default:
+			m.provider = name
+			m.cursor = 0
+			// Ollama takes a URL; everything else a key for the Keychain,
+			// or the environment variable already set.
+			m.authMethod = "keychain"
+			if provider.HasNoAuth(name) {
+				m.authMethod = "env"
+			}
+			m.setupEnterValue()
+			m.step = wizEnterValue
 		}
-		m.step = wizEnterValue
 	}
-
 	return m, nil
 }
 
@@ -254,12 +284,12 @@ func (m wizardModel) handleEnterValueKey(msg tea.KeyPressMsg) (tea.Model, tea.Cm
 	case "esc":
 		m.input.Blur()
 		m.cursor = 0
-		if provider.HasNoAuth(m.provider) {
-			m.step = wizPickProvider
-		} else {
-			m.step = wizPickAuth
-		}
+		m.step = wizPickProvider
 	case "enter":
+		if m.usesDetectedEnv() {
+			m.authMethod = "env"
+			m.setupEnterValue()
+		}
 		if strings.TrimSpace(m.input.Value()) == "" && m.enterFallback == "" {
 			// Don't submit; leave cursor in the field.
 			return m, nil
@@ -316,6 +346,12 @@ func (m wizardModel) handleErrKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	}
 
 	return m, nil
+}
+
+// usesDetectedEnv reports whether enter should use the provider's API key
+// environment variable: it is set and nothing was typed.
+func (m wizardModel) usesDetectedEnv() bool {
+	return m.authMethod == "keychain" && m.input.Value() == "" && envVarDetected(m.provider)
 }
 
 // setupEnterValue configures the textinput for the current auth method.
@@ -398,77 +434,65 @@ func (m *wizardModel) saveConfig() {
 // ---------------------------------------------------------------------------
 
 func (m wizardModel) View() tea.View {
-	inner := m.renderInner()
-	box := m.styles.Outer.Render(inner)
-	content := lipgloss.Place(m.width, m.height, lipgloss.Center, lipgloss.Center, box)
-	v := tea.NewView(content)
-	v.AltScreen = true
-	return v
+	return page(m.renderInner(), m.width)
 }
 
 func (m wizardModel) renderInner() string {
-	var b strings.Builder
-
-	title := m.styles.Title.Render("termwise setup")
-	b.WriteString(title + "\n\n")
-
+	s := m.styles.look
+	var p look.Panel
 	switch m.step {
-
 	case wizPickProvider:
-		providers := m.availableProviders()
-		b.WriteString("Choose a provider:\n\n")
-		if len(providers) == 0 {
-			b.WriteString("All built-in providers are already configured.\n\n")
-			b.WriteString(m.styles.Dim.Render("q quit"))
-			break
+		rows, other := m.wizardList()
+		p.Title = "Connect a provider"
+		if other && len(rows) > 0 {
+			p.Title = "Other providers"
 		}
-		for i, p := range providers {
-			if i == m.cursor {
-				b.WriteString(m.styles.Selected.Render("▶ "+p.DisplayName) + "\n")
-			} else {
-				b.WriteString(m.styles.Normal.Render("  "+p.DisplayName) + "\n")
+		items := make([]look.Item, len(rows))
+		for i, name := range rows {
+			title, desc := wizardRowText(name)
+			items[i] = look.Item{Title: title, Desc: desc}
+			if name != otherRow && envVarDetected(name) {
+				items[i].Badge = "✓ " + config.DefaultEnvVar(name) + " is set"
 			}
 		}
-		b.WriteString("\n" + m.styles.Dim.Render("↑/↓ move   enter select   q quit"))
-
-	case wizPickAuth:
-		b.WriteString("Auth method for " + m.styles.Title.Render(m.provider) + ":\n\n")
-		b.WriteString(renderAuthMethodRows(m.provider, m.cursor, "", true, m.styles))
-		b.WriteString("\n" + m.styles.Dim.Render("↑/↓ move   enter select   esc back   q quit"))
+		p.Body = s.List(items, m.cursor, 0, len(items))
+		if len(rows) == 0 {
+			p.Body = []string{s.Faint.Render("Every provider is set up.")}
+		}
 
 	case wizEnterValue:
-		b.WriteString(m.enterLabel + ":\n\n")
-		b.WriteString(m.input.View() + "\n")
-		if m.enterHint != "" {
-			b.WriteString("\n" + m.styles.Hint.Render(m.enterHint))
+		p.Title, p.Sub = "Connect "+providerDisplay(m.provider), m.enterHint
+		if m.authMethod == "keychain" && envVarDetected(m.provider) {
+			p.Body = []string{s.State(look.OK, "Found "+config.DefaultEnvVar(m.provider), ""), ""}
 		}
-		b.WriteString("\n\n" + m.styles.Dim.Render("enter confirm   esc back"))
+		p.Body = append(p.Body, s.Field(m.enterLabel, m.input.View(), true, look.Inner(panelWidth))...)
+		p.Hints = []string{"enter", "check and save"}
+		if m.usesDetectedEnv() {
+			p.Hints = []string{"enter", "use " + config.DefaultEnvVar(m.provider)}
+		}
 
 	case wizWorking:
-		b.WriteString(m.styles.Spinner.Render(m.spin.View()) + " Connecting to " + m.provider + "...")
+		p.Title = "Connect " + providerDisplay(m.provider)
+		p.Body = []string{s.State(look.Busy, "Checking with "+providerDisplay(m.provider)+"…", m.spin.View())}
 
 	case wizPickModel:
-		b.WriteString("Choose a model:\n\n")
-		for i, mod := range m.apiModels {
-			if i == m.cursor {
-				b.WriteString(m.styles.Selected.Render("▶ "+mod.ID) + "\n")
-			} else {
-				b.WriteString(m.styles.Normal.Render("  "+mod.ID) + "\n")
-			}
+		p.Title, p.Sub = "Model", providerDisplay(m.provider)
+		from, to := look.Window(m.cursor, len(m.apiModels), 12)
+		items := make([]look.Item, 0, to-from)
+		for _, mod := range m.apiModels[from:to] {
+			items = append(items, look.Item{Title: cmp.Or(mod.DisplayName, mod.ID)})
 		}
-		b.WriteString("\n" + m.styles.Dim.Render("↑/↓ move   enter select   esc back   q quit"))
+		p.Body = s.List(items, m.cursor-from, from, len(m.apiModels))
 
 	case wizDone:
-		b.WriteString(m.styles.Success.Render("✓ Done!") + "\n\n")
-		b.WriteString("termwise is configured with " + m.styles.Title.Render(m.provider) + ".\n")
-		b.WriteString("Model: " + m.styles.Dim.Render(m.modelID) + "\n\n")
-		b.WriteString(m.styles.Dim.Render("press any key to continue"))
+		p.Title = "Connected"
+		p.Body = []string{s.State(look.OK, providerDisplay(m.provider)+" · "+m.modelID, "")}
+		p.Hints = []string{"any key", "finish"}
 
 	case wizErr:
-		b.WriteString(m.styles.Error.Render("Error") + "\n\n")
-		b.WriteString(m.errMsg + "\n\n")
-		b.WriteString(m.styles.Dim.Render("esc/b go back   q quit"))
+		p.Title, p.Danger = "Couldn't connect", true
+		p.Body = []string{m.errMsg}
+		p.Hints = []string{"esc", "go back"}
 	}
-
-	return b.String()
+	return s.Panel(p, panelWidth)
 }

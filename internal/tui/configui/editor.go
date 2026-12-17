@@ -33,6 +33,8 @@ type editorModel struct {
 	themePicker *themePickerModel
 	enumPicker  *enumPickerModel
 	addWizard   *wizardModel
+	// signIn is set when the add-provider wizard chose Sign in with ChatGPT.
+	signIn bool
 
 	// Index into config.Settings for the currently active sub-model.
 	// Mutually exclusive with activeEffortProvider.

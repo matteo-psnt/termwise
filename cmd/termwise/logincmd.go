@@ -144,6 +144,9 @@ func loginChatGPT(ctx context.Context) error {
 		pc.Model = chatGPTDefaultModel(ctx)
 	}
 	config.SetProvider(&cfg, chatgpt.Name, pc)
+	if cfg.SelectedProvider == "" {
+		cfg.SelectedProvider = chatgpt.Name
+	}
 	if err := config.SaveConfig(cfgPath, cfg); err != nil {
 		return err
 	}

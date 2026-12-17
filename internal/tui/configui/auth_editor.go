@@ -1,6 +1,7 @@
 package configui
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"strings"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/matteo-psnt/termwise/internal/config"
 	providerpkg "github.com/matteo-psnt/termwise/internal/provider"
+	"github.com/matteo-psnt/termwise/internal/tui/look"
 )
 
 type authStep int
@@ -51,8 +53,7 @@ func newAuthEditor(provider string, pc config.ProviderConfig, isActive bool, con
 	sp := spinner.New()
 	sp.Spinner = spinner.Dot
 
-	ti := textinput.New()
-	ti.CharLimit = 256
+	ti := newValueInput()
 
 	cur := pc.Auth
 	if cur == "" {
@@ -284,31 +285,22 @@ func (m authEditorModel) View() string {
 }
 
 func (m authEditorModel) viewPickMethod() string {
-	var b strings.Builder
-	b.WriteString("Auth method for " + m.styles.Title.Render(m.provider) + ":\n\n")
-	cur := m.existing.Auth
-	if cur == "" {
-		cur = "env"
-	}
-	b.WriteString(renderAuthMethodRows(m.provider, m.methodCursor, cur, false, m.styles))
-	b.WriteString("\n" + m.styles.Dim.Render("↑/↓ move   enter select   esc back"))
-	return b.String()
+	s := m.styles.look
+	cur := cmp.Or(m.existing.Auth, "env")
+	items := authMethodItems(m.provider, cur, false)
+	return s.Panel(look.Panel{Title: "Auth", Sub: providerDisplay(m.provider), Body: s.List(items, m.methodCursor, 0, len(items))}, panelWidth)
 }
 
 func (m authEditorModel) viewEnterValue() string {
-	var b strings.Builder
-	b.WriteString(m.label + ":\n\n")
-	b.WriteString(m.input.View() + "\n")
-	if m.hint != "" {
-		b.WriteString("\n" + m.styles.Hint.Render(m.hint))
-	}
+	s := m.styles.look
+	body := s.Field(m.label, m.input.View(), true, look.Inner(panelWidth))
 	if m.inputErr != "" {
-		b.WriteString("\n\n" + m.styles.Error.Render("Error: "+m.inputErr))
+		body = append(body, "", s.State(look.Failed, m.inputErr, ""))
 	}
-	b.WriteString("\n\n" + m.styles.Dim.Render("enter verify & save   esc back"))
-	return b.String()
+	return s.Panel(look.Panel{Title: "Auth", Sub: m.hint, Body: body, Hints: []string{"enter", "check and save"}}, panelWidth)
 }
 
 func (m authEditorModel) viewVerify() string {
-	return m.styles.Spinner.Render(m.spin.View()) + " Verifying with " + m.provider + "..."
+	s := m.styles.look
+	return s.Panel(look.Panel{Title: "Auth", Body: []string{s.State(look.Busy, "Checking with "+providerDisplay(m.provider)+"…", m.spin.View())}}, panelWidth)
 }

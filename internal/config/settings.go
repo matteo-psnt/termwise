@@ -89,11 +89,10 @@ var Settings = []SettingDef{
 func themeSetting() SettingDef {
 	get := func(cfg FileConfig) string { return cfg.Settings.Theme }
 	return SettingDef{
-		Key:         "theme",
-		Label:       "Theme",
-		Description: "UI color scheme.",
-		Kind:        KindTheme,
-		Get:         get,
+		Key:   "theme",
+		Label: "Theme",
+		Kind:  KindTheme,
+		Get:   get,
 		Resolve: func(cfg FileConfig) string {
 			return theme.Normalize(get(cfg)) // Normalize returns theme.DefaultName when empty
 		},

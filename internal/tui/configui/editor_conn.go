@@ -36,10 +36,10 @@ func (m editorModel) checkConnectivityCmd() tea.Cmd {
 
 func (m editorModel) connIndicator() string {
 	if !m.connChecked {
-		return m.styles.Spinner.Render(m.spin.View())
+		return m.styles.look.Accent.Render(m.spin.View())
 	}
 	if m.connOK {
-		return m.styles.Success.Render("●")
+		return m.styles.look.Success.Render("●")
 	}
-	return m.styles.Error.Render("●")
+	return m.styles.look.Error.Render("●")
 }

@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -50,7 +51,11 @@ var configCmd = &cobra.Command{
 			fmt.Fprintf(os.Stderr, "Warning: %s\n\nOpening file for repair — fix it and save, or delete it to start fresh.\n\n", err)
 			return editConfig()
 		}
-		return configui.Open(cfgPath, cfg, exists)
+		err = configui.Open(cfgPath, cfg, exists)
+		if errors.Is(err, configui.ErrSignInChatGPT) {
+			return loginChatGPT(cmd.Context())
+		}
+		return err
 	},
 }
 

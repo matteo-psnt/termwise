@@ -1,36 +1,34 @@
 package configui
 
 import (
-	"fmt"
+	"cmp"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 
+	"github.com/charmbracelet/x/ansi"
+
 	"github.com/matteo-psnt/termwise/internal/config"
+	"github.com/matteo-psnt/termwise/internal/tui/look"
 )
 
 func (m editorModel) View() tea.View {
-	box := m.styles.Outer.Render(m.renderInner())
-	content := lipgloss.Place(m.width, m.height, lipgloss.Center, lipgloss.Center, box)
-	v := tea.NewView(content)
-	v.AltScreen = true
-	return v
+	return page(m.renderInner(), m.width)
 }
 
 func (m editorModel) renderInner() string {
-	header := m.styles.Title.Render("termwise config") + "\n\n"
 	switch {
 	case m.modelPicker != nil:
-		return header + m.modelPicker.View()
+		return m.modelPicker.View()
 	case m.authEditor != nil:
-		return header + m.authEditor.View()
+		return m.authEditor.View()
 	case m.keybinding != nil:
-		return header + m.keybinding.View()
+		return m.keybinding.View()
 	case m.themePicker != nil:
-		return header + m.themePicker.View()
+		return m.themePicker.View()
 	case m.enumPicker != nil:
-		return header + m.enumPicker.View()
+		return m.enumPicker.View()
 	case m.addWizard != nil:
 		return m.addWizard.renderInner()
 	default:
@@ -38,116 +36,75 @@ func (m editorModel) renderInner() string {
 	}
 }
 
+// labelWidth lines up the values of a provider's rows and of the settings.
+const labelWidth = 16
+
 func (m editorModel) renderNormal() string {
-	var b strings.Builder
-
+	s := m.styles.look
+	var lines []string
 	for i, row := range m.rows {
-		focused := i == m.cursor
-
+		sel := i == m.cursor
+		mark := "  "
+		if sel {
+			mark = s.Accent.Render("› ")
+		}
+		line := func(text string) {
+			if sel {
+				text = s.Accent.Render(stripStyle(text))
+			}
+			lines = append(lines, mark+text)
+		}
+		value := func(label, val string) {
+			line(s.Faint.Render(pad(label, labelWidth)) + val)
+		}
 		switch row.kind {
 		case rowSectionHeader:
 			if i > 0 {
-				b.WriteString("\n")
+				lines = append(lines, "")
 			}
-			b.WriteString("  " + m.styles.Title.Render(row.label) + "\n")
-
+			lines = append(lines, s.Bold.Render(row.label))
 		case rowProvHeader:
-			prefix := m.rowPrefix(focused)
-			indicator := ""
+			text := providerDisplay(row.provider)
 			if row.provider == m.cfg.SelectedProvider {
-				indicator = " " + m.connIndicator()
+				// The active provider's connection check, kept out of the
+				// selection colour so its result stays readable.
+				lines = append(lines, mark+map[bool]string{true: s.Accent.Render(text), false: text}[sel]+" "+m.connIndicator()+s.Faint.Render(" active"))
+				continue
 			}
-			if focused {
-				b.WriteString(prefix + m.styles.Selected.Render(row.provider) + indicator + "\n")
-			} else {
-				b.WriteString(prefix + row.provider + indicator + "\n")
-			}
-
+			line(text)
 		case rowProvModel:
-			val := m.cfg.Providers[row.provider].Model
-			if val == "" {
-				val = "(none)"
-			}
-			m.renderRow(&b, focused, "     Model   ", val)
-
+			value("  Model", cmp.Or(m.cfg.Providers[row.provider].Model, "none"))
 		case rowProvEffort:
-			m.renderRow(&b, focused, "     Effort  ", displayEffort(m.cfg.Providers[row.provider].Effort))
-
+			value("  Effort", displayEffort(m.cfg.Providers[row.provider].Effort))
 		case rowProvAuth:
-			m.renderRow(&b, focused, "     Auth    ", describeAuth(row.provider, m.cfg.Providers[row.provider]))
-
+			value("  Auth", describeAuth(row.provider, m.cfg.Providers[row.provider]))
 		case rowAddProvider:
-			prefix := m.rowPrefix(focused)
-			if focused {
-				b.WriteString(prefix + m.styles.Selected.Render("+ Add provider") + "\n")
-			} else {
-				b.WriteString(prefix + m.styles.Dim.Render("+ Add provider") + "\n")
-			}
-
+			line(s.Faint.Render("+ Add provider"))
 		case rowSetting:
 			def := config.Settings[row.settingIdx]
-			m.renderRow(&b, focused, fmt.Sprintf("%-*s", settingLabelWidth(), def.Label), displayValue(def, m.cfg))
+			value(def.Label, displayValue(def, m.cfg))
 		}
 	}
-
-	b.WriteString("\n")
-	if len(m.rows) > 0 && m.cursor < len(m.rows) {
+	p := look.Panel{Title: "Settings", Body: lines}
+	if m.cursor < len(m.rows) {
 		row := m.rows[m.cursor]
-		width := m.footerWidth()
-		b.WriteString(m.styles.Dim.Render(padToWidth(row.desc, width)) + "\n")
-		b.WriteString(m.styles.Dim.Render(padToWidth(m.effectiveHint(row), width)))
-	}
-
-	return b.String()
-}
-
-// effectiveHint returns the keyboard hint for a row, swapping in a contextual
-// message for rows whose primary action depends on current state — e.g. the
-// "set active" hint disappears on the already-active provider.
-func (m editorModel) effectiveHint(row editorRow) string {
-	if row.kind == rowProvHeader && row.provider == m.cfg.SelectedProvider {
-		return "↑/↓ navigate   esc revert   q quit"
-	}
-	return row.hint
-}
-
-// footerWidth returns the column width that desc/hint lines are padded to.
-// Padding both to the same constant width keeps the box's auto-sized width
-// stable as the cursor moves between rows.
-func (m editorModel) footerWidth() int {
-	w := 0
-	for _, row := range m.rows {
-		if n := lipgloss.Width(row.desc); n > w {
-			w = n
+		if row.desc != "" {
+			p.Body = append(p.Body, "", s.Faint.Render(row.desc))
 		}
-		if n := lipgloss.Width(row.hint); n > w {
-			w = n
+		p.Hints = []string{"enter", row.hint, "esc", "undo changes", "q", "save and quit"}
+		if row.kind == rowProvHeader && row.provider == m.cfg.SelectedProvider {
+			p.Hints = p.Hints[2:]
 		}
 	}
-	return w
+	p.Title = "termwise config"
+	return s.Panel(p, panelWidth)
 }
 
-func padToWidth(s string, width int) string {
-	if pad := width - lipgloss.Width(s); pad > 0 {
-		return s + strings.Repeat(" ", pad)
+func pad(s string, w int) string {
+	if d := w - lipgloss.Width(s); d > 0 {
+		return s + strings.Repeat(" ", d)
 	}
 	return s
 }
 
-func (m editorModel) rowPrefix(focused bool) string {
-	if focused {
-		return m.styles.Selected.Render("▶ ")
-	}
-	return "  "
-}
-
-// renderRow renders a labeled value row. label should already be padded/formatted
-// for display (e.g. "     Model   " for sub-rows, fmt.Sprintf("%-13s", ...) for settings).
-func (m editorModel) renderRow(b *strings.Builder, focused bool, label, value string) {
-	prefix := m.rowPrefix(focused)
-	if focused {
-		b.WriteString(prefix + m.styles.Selected.Render(label+value) + "\n")
-	} else {
-		b.WriteString(prefix + m.styles.Dim.Render(label) + value + "\n")
-	}
-}
+func stripStyle(s string) string { return ansi.Strip(s) }

@@ -1,45 +1,38 @@
 package configui
 
 import (
-	"image/color"
+	"strings"
 
-	"charm.land/lipgloss/v2"
+	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/matteo-psnt/termwise/internal/theme"
+	"github.com/matteo-psnt/termwise/internal/tui/look"
 )
 
+// configStyles are the styles every config screen draws with.
 type configStyles struct {
-	Outer    lipgloss.Style
-	Title    lipgloss.Style
-	Selected lipgloss.Style
-	Normal   lipgloss.Style
-	Dim      lipgloss.Style
-	Success  lipgloss.Style
-	Error    lipgloss.Style
-	Hint     lipgloss.Style
-	Spinner  lipgloss.Style
+	look look.Styles
 }
 
 func newStylesForTheme(hasDarkBg bool, themeName string) configStyles {
-	palette := theme.Get(themeName)
-	ld := lipgloss.LightDark(hasDarkBg)
-	resolve := func(c theme.Color) color.Color {
-		return ld(lipgloss.Color(c.Light), lipgloss.Color(c.Dark))
-	}
-	accent := resolve(palette.Accent)
-	green := resolve(palette.Success)
-	red := resolve(palette.Error)
-	border := resolve(palette.Border)
+	return configStyles{look: look.New(hasDarkBg, theme.Get(themeName))}
+}
 
-	return configStyles{
-		Outer:    lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(border).Padding(0, 1),
-		Title:    lipgloss.NewStyle().Bold(true),
-		Selected: lipgloss.NewStyle().Foreground(accent).Bold(true),
-		Normal:   lipgloss.NewStyle(),
-		Dim:      lipgloss.NewStyle().Faint(true),
-		Success:  lipgloss.NewStyle().Foreground(green),
-		Error:    lipgloss.NewStyle().Foreground(red),
-		Hint:     lipgloss.NewStyle().Faint(true).Italic(true),
-		Spinner:  lipgloss.NewStyle().Foreground(accent),
+// panelWidth is the width panels are laid out for; page cuts them to the
+// terminal.
+const panelWidth = look.MaxWidth + 4
+
+// page shows content full screen at the top left, the way the chat's
+// pickers sit under the conversation.
+func page(content string, width int) tea.View {
+	lines := strings.Split("\n"+content, "\n")
+	if width > 0 {
+		for i, l := range lines {
+			lines[i] = ansi.Truncate(l, width, "…")
+		}
 	}
+	v := tea.NewView(strings.Join(lines, "\n"))
+	v.AltScreen = true
+	return v
 }
