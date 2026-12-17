@@ -5,7 +5,6 @@ import (
 	"context"
 	"fmt"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -13,6 +12,8 @@ import (
 	"charm.land/bubbles/v2/textinput"
 
 	tea "charm.land/bubbletea/v2"
+
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/matteo-psnt/termwise/internal/catalog"
 	"github.com/matteo-psnt/termwise/internal/config"
@@ -50,6 +51,9 @@ type wizardModel struct {
 	cursor int
 	// other is set while the "Other providers" list is shown.
 	other bool
+	// keyMethod is how the chosen provider's field is read; authMethod
+	// becomes "env" for one attempt when a set variable is used instead.
+	keyMethod string
 
 	// selections
 	provider   string // e.g. "anthropic"
@@ -227,12 +231,7 @@ func (m wizardModel) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 
 func (m wizardModel) handlePickProviderKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	rows := m.wizardRows()
-	k := msg.String()
-	if n, err := strconv.Atoi(k); err == nil && n >= 1 && n <= len(rows) {
-		m.cursor = n - 1
-		k = "enter"
-	}
-	switch k {
+	switch numberKey(msg.String(), &m.cursor, len(rows), 0, len(rows)) {
 	case "q", "ctrl+c":
 		m.done = true
 		return m, tea.Quit
@@ -265,10 +264,11 @@ func (m wizardModel) handlePickProviderKey(msg tea.KeyPressMsg) (tea.Model, tea.
 			m.cursor = 0
 			// Ollama takes a URL; everything else a key for the Keychain,
 			// or the environment variable already set.
-			m.authMethod = "keychain"
+			m.keyMethod = "keychain"
 			if provider.HasNoAuth(name) {
-				m.authMethod = "env"
+				m.keyMethod = "env"
 			}
+			m.authMethod = m.keyMethod
 			m.setupEnterValue()
 			m.step = wizEnterValue
 		}
@@ -307,14 +307,16 @@ func (m wizardModel) handleEnterValueKey(msg tea.KeyPressMsg) (tea.Model, tea.Cm
 }
 
 func (m wizardModel) handlePickModelKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
-	switch msg.String() {
+	n := len(m.apiModels)
+	from, to := look.Window(m.cursor, n, listRows)
+	switch numberKey(msg.String(), &m.cursor, n, from, to) {
 	case "q", "ctrl+c":
 		m.done = true
 		return m, tea.Quit
 	case "b", "esc":
 		m.cursor = 0
 		m.step = wizEnterValue
-		m.input.Focus()
+		m.backToField()
 	case "up", "k":
 		if m.cursor > 0 {
 			m.cursor--
@@ -341,11 +343,21 @@ func (m wizardModel) handleErrKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		m.cursor = 0
 		m.step = m.errBack
 		if m.step == wizEnterValue {
-			m.input.Focus()
+			m.backToField()
 		}
 	}
 
 	return m, nil
+}
+
+// backToField returns to the value field as the provider first showed it,
+// undoing a one-off use of a set variable.
+func (m *wizardModel) backToField() {
+	if m.authMethod != m.keyMethod {
+		m.authMethod = m.keyMethod
+		m.setupEnterValue()
+	}
+	m.input.Focus()
 }
 
 // usesDetectedEnv reports whether enter should use the provider's API key
@@ -477,7 +489,7 @@ func (m wizardModel) renderInner() string {
 
 	case wizPickModel:
 		p.Title, p.Sub = "Model", providerDisplay(m.provider)
-		from, to := look.Window(m.cursor, len(m.apiModels), 12)
+		from, to := look.Window(m.cursor, len(m.apiModels), listRows)
 		items := make([]look.Item, 0, to-from)
 		for _, mod := range m.apiModels[from:to] {
 			items = append(items, look.Item{Title: cmp.Or(mod.DisplayName, mod.ID)})
@@ -491,7 +503,7 @@ func (m wizardModel) renderInner() string {
 
 	case wizErr:
 		p.Title, p.Danger = "Couldn't connect", true
-		p.Body = []string{m.errMsg}
+		p.Body = []string{ansi.Wrap(m.errMsg, look.Inner(panelWidth), "")}
 		p.Hints = []string{"esc", "go back"}
 	}
 	return s.Panel(p, panelWidth)

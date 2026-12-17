@@ -1,6 +1,7 @@
 package agentui
 
 import (
+	"strconv"
 	"strings"
 	"testing"
 
@@ -95,5 +96,20 @@ func TestTokensLabel(t *testing.T) {
 		if got := tokensLabel(n); got != want {
 			t.Errorf("tokensLabel(%d) = %q, want %q", n, got, want)
 		}
+	}
+}
+
+// Once the list has scrolled past row 1, its digit no longer picks it.
+func TestSlashPickerDigitsOnlyPickRowsOnScreen(t *testing.T) {
+	var opts []slashOption
+	for i := range 30 {
+		opts = append(opts, slashOption{Label: strconv.Itoa(i), Value: strconv.Itoa(i)})
+	}
+	p := newSlashPicker("/x", "X", "", opts, "")
+	for range 25 {
+		p, _ = p.Update(tea.KeyPressMsg{Code: tea.KeyDown})
+	}
+	if _, res := p.Update(tea.KeyPressMsg{Code: '1', Text: "1"}); res.submitted {
+		t.Errorf("1 picked row %q while it was scrolled away", res.value)
 	}
 }

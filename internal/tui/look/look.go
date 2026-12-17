@@ -66,11 +66,13 @@ func (s Styles) Panel(p Panel, w int) string {
 		}
 		lines = append(lines, title)
 		if p.Sub != "" {
-			lines = append(lines, s.Faint.Render(p.Sub))
+			lines = append(lines, s.Prose(p.Sub, w)...)
 		}
 		lines = append(lines, "")
 	}
-	lines = append(lines, p.Body...)
+	for _, b := range p.Body {
+		lines = append(lines, strings.Split(b, "\n")...)
+	}
 	if h := s.Hints(p.Hints...); h != "" {
 		lines = append(lines, "", h)
 	}
@@ -81,6 +83,12 @@ func (s Styles) Panel(p Panel, w int) string {
 		}
 	}
 	return strings.Join(lines, "\n")
+}
+
+// Prose wraps a sentence in faint to fit a panel of width w, where a body
+// line would be cut short.
+func (s Styles) Prose(text string, w int) []string {
+	return strings.Split(s.Faint.Render(ansi.Wordwrap(text, Inner(w), "")), "\n")
 }
 
 // Hints renders "key to action · key to action".

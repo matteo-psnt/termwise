@@ -41,7 +41,7 @@ func (approvalMode) renderInputRow(m Model, vpW int) string {
 	body := m.commandLines(cmd, look.Inner(vpW))
 	// Say why this one stopped, so approving is a judgement rather than a reflex.
 	if reason := allowlist.ApprovalReason(cmd); reason != "" {
-		body = append(body, s.Faint.Render(reason))
+		body = append(body, s.Prose(reason, vpW)...)
 	}
 	body = append(body, "")
 	body = append(body, s.List(approvalActions, m.pending.choice, 0, len(approvalActions))...)

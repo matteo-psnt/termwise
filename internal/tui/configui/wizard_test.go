@@ -34,3 +34,22 @@ func TestWizardChatGPTHandsOffToSignIn(t *testing.T) {
 		t.Errorf("SignIn = %v, done = %v", w.SignIn, w.done)
 	}
 }
+
+// Using a set variable is a one-off: going back offers the key field again.
+func TestWizardBackAfterDetectedEnvAsksForTheKeyAgain(t *testing.T) {
+	t.Setenv("ANTHROPIC_API_KEY", "x")
+	m := newWizardModel(true, "default")
+	got, _ := m.handlePickProviderKey(tea.KeyPressMsg{Code: '2', Text: "2"})
+	m = got.(wizardModel)
+	got, _ = m.handleEnterValueKey(tea.KeyPressMsg{Code: tea.KeyEnter})
+	m = got.(wizardModel)
+	if m.authMethod != "env" || m.step != wizWorking {
+		t.Fatalf("authMethod = %q, step = %v", m.authMethod, m.step)
+	}
+	m.step, m.errBack = wizErr, wizEnterValue
+	got, _ = m.handleErrKey(tea.KeyPressMsg{Code: tea.KeyEscape})
+	m = got.(wizardModel)
+	if m.authMethod != "keychain" || m.enterLabel != "API key" {
+		t.Errorf("authMethod = %q, label = %q; want the key field", m.authMethod, m.enterLabel)
+	}
+}

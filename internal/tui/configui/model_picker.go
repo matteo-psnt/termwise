@@ -9,6 +9,8 @@ import (
 	"charm.land/bubbles/v2/spinner"
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/charmbracelet/x/ansi"
+
 	"github.com/matteo-psnt/termwise/internal/config"
 	"github.com/matteo-psnt/termwise/internal/provider"
 	"github.com/matteo-psnt/termwise/internal/tui/look"
@@ -71,7 +73,9 @@ func (m modelPickerModel) Update(msg tea.Msg) (modelPickerModel, tea.Cmd) {
 		return m, nil
 
 	case tea.KeyMsg:
-		switch msg.String() {
+		n := len(m.models)
+		from, to := look.Window(m.cursor, n, listRows)
+		switch numberKey(msg.String(), &m.cursor, n, from, to) {
 		case "esc", "b":
 			m.cancelled = true
 			m.done = true
@@ -100,9 +104,9 @@ func (m modelPickerModel) View() string {
 	case m.loading && len(m.models) == 0:
 		p.Body = []string{s.State(look.Busy, "Fetching models…", m.spin.View())}
 	case m.err != "":
-		p.Body = []string{s.State(look.Failed, m.err, "")}
+		p.Body = []string{s.State(look.Failed, ansi.Wrap(m.err, look.Inner(panelWidth)-2, ""), "")}
 	default:
-		from, to := look.Window(m.cursor, len(m.models), 12)
+		from, to := look.Window(m.cursor, len(m.models), listRows)
 		items := make([]look.Item, 0, to-from)
 		for _, mod := range m.models[from:to] {
 			items = append(items, look.Item{Title: cmp.Or(mod.DisplayName, mod.ID), Current: mod.ID == m.current})

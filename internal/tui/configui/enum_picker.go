@@ -42,7 +42,8 @@ func (m enumPickerModel) Update(msg tea.Msg) (enumPickerModel, tea.Cmd) {
 	if !ok {
 		return m, nil
 	}
-	switch key.String() {
+	n := len(m.options)
+	switch numberKey(key.String(), &m.cursor, n, 0, n) {
 	case "esc", "b":
 		m.cancelled = true
 		m.done = true

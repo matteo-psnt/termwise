@@ -11,7 +11,7 @@ const popupHeight = 30
 // viewport's bottom separator and the status line's top separator.
 func (m Model) inputRowHeight() int {
 	switch m.state {
-	case stateApproval, stateCommandProposal:
+	case stateApproval, stateCommandProposal, stateCommandProposalEdit:
 		// The command block wraps to the viewport width and approval adds a
 		// reason line, so both are variable height — measure rather than assume.
 		if md := modeFor(m.state); md != nil {

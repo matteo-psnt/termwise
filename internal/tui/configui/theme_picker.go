@@ -44,7 +44,8 @@ func (m themePickerModel) Update(msg tea.Msg) (themePickerModel, tea.Cmd) {
 		return m, nil
 	}
 	palettes := theme.All()
-	switch key.String() {
+	n := len(palettes)
+	switch numberKey(key.String(), &m.cursor, n, 0, n) {
 	case "esc", "b":
 		m.cancelled = true
 		m.done = true

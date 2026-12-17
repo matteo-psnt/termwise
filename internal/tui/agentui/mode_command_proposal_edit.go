@@ -46,7 +46,19 @@ func (m Model) cancelCommandEdit() (tea.Model, tea.Cmd) {
 
 func (commandProposalEditMode) renderInputRow(m Model, vpW int) string {
 	s := m.renderer.look
-	return s.Panel(look.Panel{Title: "Edit command", Body: []string{s.Faint.Render("$ ") + m.input.View()}}, vpW)
+	// Draw a copy sized to fit after the "$ ", trimming the textarea's
+	// padding; wrapped lines sit under the command, not the "$".
+	input := m.input
+	input.SetWidth(look.Inner(vpW) - 2)
+	lines := strings.Split(input.View(), "\n")
+	for i, ln := range lines {
+		lead := "  "
+		if i == 0 {
+			lead = s.Faint.Render("$ ")
+		}
+		lines[i] = lead + strings.TrimRight(ln, " ")
+	}
+	return s.Panel(look.Panel{Title: "Edit command", Body: lines}, vpW)
 }
 
 func (commandProposalEditMode) helpBindings(_ Model) []binding {

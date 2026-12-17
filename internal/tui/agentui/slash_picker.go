@@ -144,7 +144,7 @@ func (p slashPicker) Update(msg tea.KeyPressMsg) (slashPicker, pickResult) {
 		p.filter += msg.Text
 		p.cursor = 0
 	default:
-		if d, err := strconv.Atoi(k); err == nil && d >= 1 && d <= min(n, 9) {
+		if d, ok := p.digitRow(k, n); ok {
 			if p.slider {
 				p.cursor = d - 1
 				return p, pickResult{}
@@ -153,6 +153,14 @@ func (p slashPicker) Update(msg tea.KeyPressMsg) (slashPicker, pickResult) {
 		}
 	}
 	return p, pickResult{}
+}
+
+// digitRow reads k as a row number 1–9 among n rows, if that row is on
+// screen.
+func (p slashPicker) digitRow(k string, n int) (int, bool) {
+	d, err := strconv.Atoi(k)
+	from, to := look.Window(p.cursor, n, pickerRows)
+	return d, err == nil && d >= 1 && d <= min(n, 9) && d-1 >= from && d-1 < to
 }
 
 // choose acts on row i: opens the full list for the "more" row, otherwise

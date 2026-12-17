@@ -11,6 +11,8 @@ import (
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/charmbracelet/x/ansi"
+
 	"github.com/matteo-psnt/termwise/internal/config"
 	providerpkg "github.com/matteo-psnt/termwise/internal/provider"
 	"github.com/matteo-psnt/termwise/internal/tui/look"
@@ -136,7 +138,8 @@ func (m authEditorModel) Update(msg tea.Msg) (authEditorModel, tea.Cmd) {
 }
 
 func (m authEditorModel) handlePickMethod(msg tea.KeyPressMsg) (authEditorModel, tea.Cmd) {
-	switch msg.String() {
+	n := len(authMethods)
+	switch numberKey(msg.String(), &m.methodCursor, n, 0, n) {
 	case "esc", "b":
 		m.cancelled = true
 		m.done = true
@@ -295,7 +298,7 @@ func (m authEditorModel) viewEnterValue() string {
 	s := m.styles.look
 	body := s.Field(m.label, m.input.View(), true, look.Inner(panelWidth))
 	if m.inputErr != "" {
-		body = append(body, "", s.State(look.Failed, m.inputErr, ""))
+		body = append(body, "", s.State(look.Failed, ansi.Wrap(m.inputErr, look.Inner(panelWidth)-2, ""), ""))
 	}
 	return s.Panel(look.Panel{Title: "Auth", Sub: m.hint, Body: body, Hints: []string{"enter", "check and save"}}, panelWidth)
 }

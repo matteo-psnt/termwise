@@ -89,7 +89,7 @@ func (m editorModel) renderNormal() string {
 	if m.cursor < len(m.rows) {
 		row := m.rows[m.cursor]
 		if row.desc != "" {
-			p.Body = append(p.Body, "", s.Faint.Render(row.desc))
+			p.Body = append(append(p.Body, ""), s.Prose(row.desc, panelWidth)...)
 		}
 		p.Hints = []string{"enter", row.hint, "esc", "undo changes", "q", "save and quit"}
 		if row.kind == rowProvHeader && row.provider == m.cfg.SelectedProvider {

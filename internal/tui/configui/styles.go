@@ -1,6 +1,7 @@
 package configui
 
 import (
+	"strconv"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -35,4 +36,18 @@ func page(content string, width int) tea.View {
 	v := tea.NewView(strings.Join(lines, "\n"))
 	v.AltScreen = true
 	return v
+}
+
+// listRows is how many rows a scrolling list shows.
+const listRows = 12
+
+// numberKey turns a row's number, when that row is on screen (rows from up
+// to to of n), into enter on it; other keys pass through.
+func numberKey(k string, cursor *int, n, from, to int) string {
+	d, err := strconv.Atoi(k)
+	if err != nil || d < 1 || d > min(n, 9) || d-1 < from || d-1 >= to {
+		return k
+	}
+	*cursor = d - 1
+	return "enter"
 }
