@@ -1,8 +1,6 @@
 package agentui
 
 import (
-	"strings"
-
 	tea "charm.land/bubbletea/v2"
 )
 
@@ -53,21 +51,6 @@ func (km keymap) help() []binding {
 		}
 	}
 	return out
-}
-
-// hints renders the compact input-row hint, e.g. "  [↵] run command   [esc]
-// skip". Returns "" when no binding is visible.
-func (km keymap) hints(m Model) string {
-	var parts []string
-	for _, a := range km {
-		if a.label != "" && a.desc != "" {
-			parts = append(parts, "["+a.label+"] "+a.desc)
-		}
-	}
-	if len(parts) == 0 {
-		return ""
-	}
-	return m.renderer.styles.ActionHints.Render("  " + strings.Join(parts, "   "))
 }
 
 // scrollKeys are the viewport scroll bindings shared by idle, thinking, and

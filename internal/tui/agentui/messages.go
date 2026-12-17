@@ -193,6 +193,7 @@ func (m *Model) finishTurn(done agent.Done) tea.Cmd {
 		m.logExchange(history.ExchangeKindCommand, done.Proposal, done.Turns, done.Tools)
 		m.setShellCommand(done.Proposal)
 		m.appendThreadEntries(CommandEntry{Content: done.Proposal})
+		m.proposal = proposalState{}
 		m.state = stateCommandProposal
 		return m.sendQueued()
 	}

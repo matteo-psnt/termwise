@@ -104,40 +104,6 @@ func (m Model) renderInputRow(vpW int) string {
 	return md.renderInputRow(m, vpW)
 }
 
-// renderCommandBlock renders a titled rounded-border box for bash approval
-// and command proposals:
-//
-//	╭─ label ────────────────────────────────────────────────╮
-//	│  content                                               │
-//	│    continued when it does not fit                      │
-//	╰────────────────────────────────────────────────────────╯
-//
-// Content may contain newlines and may be wider than the box; both are wrapped
-// to the inner width. Proposed commands are routinely long pipelines, and an
-// unwrapped one used to push the right border off the end of the box.
-func (m Model) renderCommandBlock(label, content string, w int) string {
-	const pad = 2 // spaces between the border and the content
-
-	style := m.renderer.styles.CommandBox
-	inner := max(w-2, 1)
-	body := max(inner-pad, 1)
-
-	labelPart := "─ " + label + " "
-	fillCount := max(inner-lipgloss.Width(labelPart), 1)
-	top := "╭" + labelPart + strings.Repeat("─", fillCount) + "╮"
-
-	lines := []string{top}
-	for _, raw := range strings.Split(content, "\n") {
-		for _, seg := range wrapToWidth(raw, body) {
-			gap := max(inner-lipgloss.Width(seg)-pad, 0)
-			lines = append(lines, "│"+strings.Repeat(" ", pad)+seg+strings.Repeat(" ", gap)+"│")
-		}
-	}
-	lines = append(lines, "╰"+strings.Repeat("─", inner)+"╯")
-
-	return style.Render(strings.Join(lines, "\n"))
-}
-
 // wrapToWidth breaks a single line into segments no wider than width, breaking
 // at a space where one is available and hard-breaking a long unbroken token
 // (a URL, a base64 blob) otherwise. Continuation segments are indented so a

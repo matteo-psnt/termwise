@@ -7,57 +7,28 @@ import (
 	"charm.land/lipgloss/v2"
 )
 
-// Every row of the box must be exactly the requested width, or the border
-// breaks. Long pipelines are the normal case for a proposed command.
-func TestCommandBlockRowsAreAllTheSameWidth(t *testing.T) {
+// A proposed or approved command is shown wrapped, never cut: long
+// pipelines are the normal case.
+func TestCommandLinesWrapAndKeepTheWholeCommand(t *testing.T) {
 	m := Model{}
 	m.renderer = testRenderer()
-	cases := map[string]string{
-		"short":     "$ ls -la",
-		"long pipe": "$ find . -type f -exec du -h {} + | sort -hr | head -20 | awk '{print $2}' | xargs wc -l",
-		"multiline": "$ git add -A \\\n  && git commit -m 'a message'",
-		"unbroken":  "$ curl https://example.com/" + strings.Repeat("a", 120),
-		"empty":     "",
+	cmd := "find . -type f -exec du -h {} + | sort -hr | head -20 | awk '{print $2}' | xargs wc -l"
+	lines := m.commandLines(cmd, 40)
+	if len(lines) < 3 {
+		t.Errorf("got %d lines; expected the command to wrap", len(lines))
 	}
-	for name, content := range cases {
-		out := m.renderCommandBlock("suggested command", content, 60)
-		for i, line := range strings.Split(out, "\n") {
-			if w := lipgloss.Width(line); w != 60 {
-				t.Errorf("%s: line %d width = %d, want 60\n%q", name, i, w, line)
-			}
+	var plain []string
+	for _, l := range lines {
+		if w := lipgloss.Width(l); w > 40 {
+			t.Errorf("line %q is %d wide, want <= 40", stripANSI(l), w)
 		}
+		plain = append(plain, strings.TrimPrefix(strings.TrimSpace(stripANSI(l)), "$ "))
 	}
-}
-
-func TestCommandBlockKeepsTheWholeCommand(t *testing.T) {
-	m := Model{}
-	m.renderer = testRenderer()
-	cmd := "find . -type f -exec du -h {} + | sort -hr | head -20 | awk '{print $2}'"
-	out := m.renderCommandBlock("cmd", "$ "+cmd, 60)
-
-	// Strip borders and rejoin; every token must survive the wrap.
-	var body []string
-	for _, line := range strings.Split(out, "\n")[1:] {
-		if strings.HasPrefix(strings.TrimSpace(stripANSI(line)), "╰") {
-			break
-		}
-		body = append(body, strings.TrimSpace(strings.Trim(stripANSI(line), "│")))
-	}
-	joined := strings.Join(body, " ")
+	joined := strings.Join(plain, " ")
 	for _, token := range strings.Fields(cmd) {
 		if !strings.Contains(joined, token) {
 			t.Errorf("token %q lost in wrapping\ngot: %s", token, joined)
 		}
-	}
-}
-
-func TestCommandBlockWrapsRatherThanOverflowing(t *testing.T) {
-	m := Model{}
-	m.renderer = testRenderer()
-	long := "$ " + strings.Repeat("echo hello | ", 12)
-	out := m.renderCommandBlock("cmd", long, 60)
-	if n := len(strings.Split(out, "\n")); n < 4 {
-		t.Errorf("long command produced %d lines; expected it to wrap onto several", n)
 	}
 }
 

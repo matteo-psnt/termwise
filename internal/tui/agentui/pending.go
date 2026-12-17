@@ -14,6 +14,8 @@ type pendingToolState struct {
 	approve chan<- agent.Decision
 	answer  chan<- string
 	picker  *picker
+	// choice is the approval prompt's selected row: 0 run, 1 skip.
+	choice int
 }
 
 func (m *Model) appendThreadEntries(entries ...ThreadEntry) {

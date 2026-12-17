@@ -4,6 +4,8 @@ import (
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
+
+	"github.com/matteo-psnt/termwise/internal/tui/look"
 )
 
 // commandProposalEditMode is active while the user is editing the model's
@@ -42,8 +44,9 @@ func (m Model) cancelCommandEdit() (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-func (commandProposalEditMode) renderInputRow(m Model, _ int) string {
-	return m.renderer.styles.InputPrompt.Render(" ✎ $ ") + m.input.View()
+func (commandProposalEditMode) renderInputRow(m Model, vpW int) string {
+	s := m.renderer.look
+	return s.Panel(look.Panel{Title: "Edit command", Body: []string{s.Faint.Render("$ ") + m.input.View()}}, vpW)
 }
 
 func (commandProposalEditMode) helpBindings(_ Model) []binding {

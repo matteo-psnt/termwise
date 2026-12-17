@@ -57,6 +57,7 @@ type Model struct {
 
 	state        tuiState
 	pending      pendingToolState
+	proposal     proposalState
 	histSearch   histSearchState
 	slashPicker  *slashPicker
 	configEditor *configEditor
