@@ -18,6 +18,7 @@ import (
 	"github.com/matteo-psnt/termwise/internal/catalog"
 	"github.com/matteo-psnt/termwise/internal/config"
 	"github.com/matteo-psnt/termwise/internal/provider"
+	"github.com/matteo-psnt/termwise/internal/theme"
 	"github.com/matteo-psnt/termwise/internal/tui/look"
 )
 
@@ -32,6 +33,7 @@ const (
 	wizEnterValue
 	wizWorking
 	wizPickModel
+	wizPickTheme
 	wizDone
 	wizErr
 )
@@ -51,6 +53,10 @@ type wizardModel struct {
 	cursor int
 	// other is set while the "Other providers" list is shown.
 	other bool
+	// askTheme adds the theme step after the model, on a first run.
+	askTheme  bool
+	hasDarkBg bool
+	themeName string
 	// keyMethod is how the chosen provider's field is read; authMethod
 	// becomes "env" for one attempt when a set variable is used instead.
 	keyMethod string
@@ -91,10 +97,12 @@ func newWizardModel(hasDarkBg bool, themeName string) wizardModel {
 	ti := newValueInput()
 
 	return wizardModel{
-		styles: newStylesForTheme(hasDarkBg, themeName),
-		spin:   sp,
-		input:  ti,
-		step:   wizPickProvider,
+		styles:    newStylesForTheme(hasDarkBg, themeName),
+		hasDarkBg: hasDarkBg,
+		themeName: themeName,
+		spin:      sp,
+		input:     ti,
+		step:      wizPickProvider,
 	}
 }
 
@@ -219,6 +227,8 @@ func (m wizardModel) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m.handleEnterValueKey(msg)
 	case wizPickModel:
 		return m.handlePickModelKey(msg)
+	case wizPickTheme:
+		return m.handlePickThemeKey(msg)
 	case wizDone:
 		m.done = true
 		return m, tea.Quit
@@ -327,10 +337,45 @@ func (m wizardModel) handlePickModelKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd
 		}
 	case "enter", " ":
 		m.modelID = m.apiModels[m.cursor].ID
+		if m.askTheme {
+			m.step = wizPickTheme
+			m.cursor = themeIndex(m.themeName)
+			return m, nil
+		}
 		m.saveConfig()
 		m.step = wizDone
 	}
 
+	return m, nil
+}
+
+// handlePickThemeKey moves through the themes, showing each on the whole
+// screen; enter saves the setup with the one shown.
+func (m wizardModel) handlePickThemeKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+	all := theme.All()
+	n := len(all)
+	from, to := look.Window(m.cursor, n, listRows)
+	switch numberKey(msg.String(), &m.cursor, n, from, to) {
+	case "q", "ctrl+c":
+		m.done = true
+		return m, tea.Quit
+	case "esc":
+		m.step = wizPickModel
+		m.cursor = max(slices.IndexFunc(m.apiModels, func(md provider.Model) bool { return md.ID == m.modelID }), 0)
+		return m, nil
+	case "up", "k":
+		m.cursor = max(m.cursor-1, 0)
+	case "down", "j":
+		m.cursor = min(m.cursor+1, n-1)
+	case "enter", " ":
+		m.saveConfig()
+		m.step = wizDone
+		return m, nil
+	default:
+		return m, nil
+	}
+	m.themeName = all[m.cursor].Name
+	m.styles = newStylesForTheme(m.hasDarkBg, m.themeName)
 	return m, nil
 }
 
@@ -438,6 +483,9 @@ func (m *wizardModel) saveConfig() {
 		SelectedProvider: m.provider,
 		Providers:        map[string]config.ProviderConfig{m.provider: pc},
 	}
+	if m.askTheme && m.themeName != theme.DefaultName {
+		cfg.Settings.Theme = m.themeName
+	}
 	m.Result = &cfg
 }
 
@@ -495,6 +543,16 @@ func (m wizardModel) renderInner() string {
 			items = append(items, look.Item{Title: cmp.Or(mod.DisplayName, mod.ID)})
 		}
 		p.Body = s.List(items, m.cursor-from, from, len(m.apiModels))
+
+	case wizPickTheme:
+		p.Title = "Theme"
+		all := theme.All()
+		from, to := look.Window(m.cursor, len(all), listRows)
+		items := make([]look.Item, 0, to-from)
+		for _, t := range all[from:to] {
+			items = append(items, look.Item{Title: t.Label, Swatch: s.Swatches(t)})
+		}
+		p.Body = s.List(items, m.cursor-from, from, len(all))
 
 	case wizDone:
 		p.Title = "Connected"
