@@ -33,12 +33,12 @@ type part struct {
 }
 
 var parts = []part{
-	{"Model", "Short list first, every model behind \"Choose another model…\"", newModelPart},
+	{"Model", "", newModelPart},
 	{"Setup", "Type a key with \"bad\" in it to see a failure", newSetupPart},
-	{"Effort", "One slider", newEffortPart},
-	{"Theme", "Type to filter; the whole screen previews", newThemePart},
-	{"Ask", "Numbers answer directly; typing goes to your own answer", newAskPart},
-	{"Command", "Dismiss asks why, and that goes back to termwise", newCommandPart},
+	{"Effort", "", newEffortPart},
+	{"Theme", "", newThemePart},
+	{"Ask", "", newAskPart},
+	{"Command", "", newCommandPart},
 }
 
 // Model is the gallery program.

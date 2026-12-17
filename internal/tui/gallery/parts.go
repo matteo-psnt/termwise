@@ -89,13 +89,12 @@ func (v modelPart) view(k kit, l look, w, h int) string {
 		from, to := c.window()
 		var items []item
 		for _, e := range v.full[from:to] {
-			items = append(items, item{title: e.M.Name, desc: e.P.Display, current: e.current()})
+			items = append(items, item{title: e.M.Name, badge: e.P.Display, current: e.current()})
 		}
 		return l.frame(k, w, panel{
 			title: "All models",
-			sub:   strconv.Itoa(len(v.full)) + " models from " + strconv.Itoa(configuredCount()) + " connected providers",
 			body:  l.list(k, items, c.pos-from, from, c.n, in),
-			hints: []string{"↑↓", "move", "enter", "use as default", "s", "use for this session", "esc", "go back"},
+			hints: []string{"enter", "use as default", "s", "use for this session"},
 		})
 	}
 	var items []item
@@ -103,13 +102,11 @@ func (v modelPart) view(k kit, l look, w, h int) string {
 		desc := strings.Join(nonEmpty(e.P.Display, ctxLabel(e.M.ContextWindow)+" context", priceLabel(e.M.Pricing)), " · ")
 		items = append(items, item{title: e.M.Name, desc: desc, current: e.current()})
 	}
-	items = append(items, item{title: "Choose another model…",
-		desc: strconv.Itoa(len(v.full)) + " models from " + strconv.Itoa(configuredCount()) + " providers"})
+	items = append(items, item{title: "Choose another model…"})
 	return l.frame(k, w, panel{
 		title: "Model",
-		sub:   "Recently used",
 		body:  l.list(k, items, v.c.pos, 0, len(items), in),
-		hints: []string{"↑↓", "move", "enter", "use as default", "s", "use for this session", "esc", "close"},
+		hints: []string{"enter", "use as default", "s", "use for this session"},
 	})
 }
 
@@ -204,11 +201,9 @@ func (v setupPart) view(k kit, l look, w, _ int) string {
 			}
 			items = append(items, it)
 		}
-		p := panel{title: "Connect termwise to a model", sub: "Use your ChatGPT plan, or an API key billed per use",
-			hints: []string{"↑↓", "move", "enter", "continue", "esc", "close"}}
+		p := panel{title: "Connect a provider"}
 		if v.inOther {
-			p.title, p.sub = "Other providers", "Each needs an API key, except Ollama"
-			p.hints[5] = "go back"
+			p.title = "Other providers"
 		}
 		p.body = l.list(k, items, f.pc.pos, 0, len(items), in)
 		return l.frame(k, w, p)
@@ -218,26 +213,26 @@ func (v setupPart) view(k kit, l look, w, _ int) string {
 	}
 	var body []string
 	if f.prov.State == "env" && f.step == stepValue {
-		body = append(body, state(k, stOK, "Found "+f.prov.EnvVar+" in your environment", ""),
-			k.Faint.Render("Press enter to use it, or paste a key for another account."), "")
+		body = append(body, state(k, stOK, "Found "+f.prov.EnvVar, ""), "")
 	}
 	label, ph := "API key", "Paste your API key"
 	if f.method.id == "url" {
 		label, ph = "Server URL", "http://localhost:11434/v1"
 	}
 	body = append(body, l.field(k, label, f.in, ph, f.step == stepValue, in)...)
-	hints := []string{"enter", "check and save", "esc", "go back"}
+	var hints []string
+	if f.prov.State == "env" && f.in.value == "" {
+		hints = []string{"enter", "use " + f.prov.EnvVar}
+	}
 	switch {
 	case f.step == stepVerify:
 		body = append(body, "", state(k, stBusy, "Checking with "+f.prov.Display+"…", f.spinner()))
-		hints = []string{"esc", "wait"}
 	case f.step == stepDone:
-		where := "Key saved in the macOS Keychain"
+		where := "saved in the Keychain"
 		if f.method.id == "env" {
-			where = "termwise reads $" + f.prov.EnvVar + " each time"
+			where = "reads $" + f.prov.EnvVar
 		}
-		body = append(body, "", state(k, stOK, "Connected", ""), k.Faint.Render(where))
-		hints = []string{"enter", "done"}
+		body = append(body, "", state(k, stOK, "Connected · "+where, ""))
 	case f.err != "":
 		body = append(body, "", state(k, stErr, f.err, ""))
 	}
@@ -247,39 +242,38 @@ func (v setupPart) view(k kit, l look, w, _ int) string {
 func (v setupPart) signInView(k kit, l look, w int) string {
 	f := v.f
 	in := l.inner(w)
-	link := []string{k.Faint.Render("If your browser doesn't open, use this link:"), k.Accent.Underline(true).Render(truncate(fakeURL, in))}
+	link := k.Accent.Underline(true).Render(truncate(fakeURL, in))
 	switch f.step {
 	case stepDone:
 		return l.frame(k, w, panel{title: "Sign in with ChatGPT",
-			body:  []string{state(k, stOK, "Signed in", ""), k.Faint.Render("Requests now count against your ChatGPT plan.")},
-			hints: []string{"enter", "done"}})
+			body: []string{state(k, stOK, "Signed in", "")}})
 	case stepVerify:
 		return l.frame(k, w, panel{title: "Sign in with ChatGPT",
-			body:  slices.Concat([]string{state(k, stBusy, "Waiting for you to finish in the browser…", f.spinner()), ""}, link),
-			hints: []string{"c", "copy link", "esc", "cancel"}})
+			body:  []string{state(k, stBusy, "Waiting for the browser…", f.spinner()), "", link},
+			hints: []string{"c", "copy link"}})
 	}
-	body := slices.Concat([]string{"termwise opens your browser to sign in to ChatGPT.", ""}, link)
+	body := []string{link}
 	if f.err != "" {
 		body = append(body, "", state(k, stErr, f.err, ""))
 	}
-	return l.frame(k, w, panel{title: "Sign in with ChatGPT", sub: "Uses your Plus or Pro plan, no API key",
-		body: body, hints: []string{"enter", "open browser", "c", "copy link", "esc", "go back"}})
+	return l.frame(k, w, panel{title: "Sign in with ChatGPT",
+		body: body, hints: []string{"enter", "open browser", "c", "copy link"}})
 }
 
 func setupText(p fxProvider) (string, string) {
 	switch p.Name {
 	case "chatgpt":
-		return "Sign in with ChatGPT", "Included with your Plus or Pro plan"
+		return "Sign in with ChatGPT", "Uses your Plus or Pro plan"
 	case "anthropic":
-		return "Anthropic API key", "Claude models · pay for what you use"
+		return "Anthropic API key", "Claude models"
 	case "openai":
-		return "OpenAI API key", "GPT models · pay for what you use"
+		return "OpenAI API key", "GPT models"
 	case "other":
 		return "Other providers", "OpenRouter, Groq, DeepSeek, Ollama"
 	case "ollama":
-		return "Ollama", "Models running on this machine · free"
+		return "Ollama", "Runs on this machine"
 	}
-	return p.Display + " API key", "Pay for what you use"
+	return p.Display + " API key", ""
 }
 
 // ── Effort: one slider (picked: Effort B) ──
@@ -319,20 +313,10 @@ func (v effortPart) update(msg tea.Msg) (variant, tea.Cmd, *outcome) {
 func (v effortPart) view(k kit, l look, w, _ int) string {
 	return l.frame(k, w, panel{
 		title: "Effort",
-		sub:   "How hard Claude Haiku 5.5 thinks · now " + fxCurrent.Effort,
-		body:  l.slider(k, effortLevels, v.at, effortBlurb(effortLevels[v.at])),
-		hints: []string{"←→", "adjust", "enter", "use as default", "s", "use for this session", "esc", "close"},
+		sub:   "Claude Haiku 5.5",
+		body:  l.slider(k, effortLevels, v.at),
+		hints: []string{"enter", "use as default", "s", "use for this session"},
 	})
-}
-
-func effortBlurb(l string) string {
-	return map[string]string{
-		"low":    "Quick answers, light reasoning",
-		"medium": "Balanced speed and reasoning",
-		"high":   "Thinks harder on tricky problems",
-		"xhigh":  "Extra-long reasoning, slower",
-		"max":    "Deepest reasoning, slowest and priciest",
-	}[l]
 }
 
 // ── Theme: search, the whole screen previews (picked: Theme C) ──
@@ -416,9 +400,8 @@ func (v themePart) view(k kit, l look, w, _ int) string {
 	}
 	return l.frame(k, w, panel{
 		title: "Theme",
-		sub:   "The whole screen previews the theme under the cursor",
 		body:  body,
-		hints: []string{"↑↓", "preview", "type", "filter", "enter", "keep", "esc", "put back"},
+		hints: []string{"type", "filter"},
 	})
 }
 
@@ -479,12 +462,10 @@ func (v askPart) view(k kit, l look, w, _ int) string {
 	other := v.other
 	items = append(items,
 		item{in: &other, ph: "Type your own answer"},
-		item{title: "Skip, let termwise decide", key: "esc"})
+		item{title: "Skip", key: "esc"})
 	return l.frame(k, w, panel{
 		title: askQuestion,
-		sub:   "termwise is asking",
 		body:  l.list(k, items, v.c.pos, 0, len(items), l.inner(w)),
-		hints: []string{"1-3", "answer", "type", "write your own", "enter", "confirm", "esc", "skip"},
 	})
 }
 
@@ -557,8 +538,7 @@ func (v commandPart) view(k kit, l look, w, _ int) string {
 	if v.telling {
 		return l.frame(k, w, panel{
 			title:  "Why not?",
-			sub:    "Optional · termwise uses it to try something else",
-			body:   l.field(k, "Reason", v.reason, "e.g. use pkill node instead", true, in),
+			body:   l.field(k, "", v.reason, "optional", true, in),
 			hints:  []string{"enter", "send", "esc", "skip"},
 			danger: true,
 		})
@@ -568,7 +548,6 @@ func (v commandPart) view(k kit, l look, w, _ int) string {
 	return l.frame(k, w, panel{
 		title: "Put this command on your prompt?",
 		body:  body,
-		hints: []string{"←→", "choose", "enter", "confirm", "a e d", "pick directly"},
 	})
 }
 
@@ -582,14 +561,4 @@ func nonEmpty(ss ...string) []string {
 		}
 	}
 	return out
-}
-
-func configuredCount() int {
-	n := 0
-	for _, p := range fxProviders() {
-		if p.configured() {
-			n++
-		}
-	}
-	return n
 }

@@ -107,8 +107,6 @@ func (l look) inner(w int) int {
 // own extras are counted.
 func (l look) rows(h int) int {
 	switch l {
-	case lookNumbered:
-		return max((h-7)/2, 3)
 	case lookDialog:
 		return max(h-9, 3)
 	case lookRules:
@@ -137,23 +135,28 @@ func (l look) frame(k kit, w int, p panel) string {
 		sub = []string{k.Faint.Render(p.sub)}
 	}
 	hints := l.hints(k, p.hints...)
+	// foot is the hint line under the body, left out when there are none.
+	var foot []string
+	if hints != "" {
+		foot = []string{"", hints}
+	}
 	switch l {
 	case lookEdge:
 		glyph := k.Accent.Render("◆ ")
 		if p.danger {
 			glyph = k.Error.Render("◆ ")
 		}
-		lines := slices.Concat([]string{glyph + title}, sub, []string{""}, p.body, []string{"", hints})
+		lines := slices.Concat([]string{glyph + title}, sub, []string{""}, p.body, foot)
 		st := lipgloss.NewStyle().Border(lipgloss.ThickBorder(), false, false, false, true).
 			BorderForeground(edge).PaddingLeft(1)
 		return indent(st.Render(clip(lines, in)), 1)
 	case lookNumbered:
-		lines := slices.Concat([]string{title}, sub, []string{""}, p.body, []string{"", hints})
+		lines := slices.Concat([]string{title}, sub, []string{""}, p.body, foot)
 		return indent(clip(lines, in), 2)
 	case lookDialog:
 		esc := k.Faint.Render("esc")
 		head := title + strings.Repeat(" ", max(in-lipgloss.Width(title)-lipgloss.Width(esc), 1)) + esc
-		lines := slices.Concat([]string{head}, sub, []string{""}, p.body, []string{"", hints})
+		lines := slices.Concat([]string{head}, sub, []string{""}, p.body, foot)
 		border := k.border
 		if p.danger {
 			border = k.errc
@@ -166,7 +169,11 @@ func (l look) frame(k kit, w int, p panel) string {
 	for _, s := range slices.Concat(sub, []string{""}, p.body, []string{""}) {
 		body = append(body, " "+s)
 	}
-	return clip(slices.Concat([]string{top}, body, []string{k.rule(w), " " + hints}), w)
+	bottom := []string{k.rule(w)}
+	if hints != "" {
+		bottom = append(bottom, " "+hints)
+	}
+	return clip(slices.Concat([]string{top}, body, bottom), w)
 }
 
 func (l look) hints(k kit, pairs ...string) string {
@@ -388,9 +395,16 @@ func splitKey(title, key string) (string, string, string) {
 // field draws a labelled text field.
 func (l look) field(k kit, label string, in lineInput, ph string, focused bool, w int) []string {
 	val := in.render(k, ph, focused)
+	var head []string
+	if label != "" {
+		head = []string{label}
+	}
 	switch l {
 	case lookEdge:
-		return []string{k.Accent.Bold(true).Render(label), k.Accent.Render("› ") + val}
+		if head != nil {
+			head[0] = k.Accent.Bold(true).Render(label)
+		}
+		return append(head, k.Accent.Render("› ")+val)
 	case lookNumbered:
 		border := k.border
 		if focused {
@@ -398,9 +412,19 @@ func (l look) field(k kit, label string, in lineInput, ph string, focused bool, 
 		}
 		box := lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(border).
 			Padding(0, 1).Width(min(w, 72))
-		return strings.Split(box.Render(k.Accent.Render(label)+"\n"+val), "\n")
+		content := val
+		if label != "" {
+			content = k.Accent.Render(label) + "\n" + val
+		}
+		return strings.Split(box.Render(content), "\n")
 	case lookDialog:
-		return []string{k.Faint.Render(label), k.Accent.Render("> ") + val, k.Muted.Render(strings.Repeat("─", min(w, 60)))}
+		if head != nil {
+			head[0] = k.Faint.Render(label)
+		}
+		return append(head, k.Accent.Render("> ")+val, k.Muted.Render(strings.Repeat("─", min(w, 60))))
+	}
+	if label == "" {
+		return []string{k.Accent.Render("› ") + val}
 	}
 	return []string{k.Faint.Render(strings.ToLower(label)+": ") + val}
 }
@@ -419,7 +443,7 @@ func (l look) filter(k kit, in lineInput) string {
 }
 
 // slider draws a level picker moved with ←/→.
-func (l look) slider(k kit, levels []string, at int, blurb string) []string {
+func (l look) slider(k kit, levels []string, at int) []string {
 	switch l {
 	case lookEdge:
 		var bs []string
@@ -430,7 +454,7 @@ func (l look) slider(k kit, levels []string, at int, blurb string) []string {
 			}
 			bs = append(bs, st.Render(" "+lv+" "))
 		}
-		return []string{k.Faint.Render("faster  ") + strings.Join(bs, " ") + k.Faint.Render("  smarter"), "", k.Faint.Render(blurb)}
+		return []string{k.Faint.Render("faster  ") + strings.Join(bs, " ") + k.Faint.Render("  smarter")}
 	case lookNumbered:
 		lead := "faster   "
 		line, caret := k.Faint.Render(lead), strings.Repeat(" ", len(lead))
@@ -448,7 +472,7 @@ func (l look) slider(k kit, levels []string, at int, blurb string) []string {
 				caret += "   "
 			}
 		}
-		return []string{line + k.Faint.Render("   smarter"), caret, k.Faint.Render(blurb)}
+		return []string{line + k.Faint.Render("   smarter"), caret}
 	case lookDialog:
 		var ps []string
 		for i, lv := range levels {
@@ -458,7 +482,7 @@ func (l look) slider(k kit, levels []string, at int, blurb string) []string {
 				ps = append(ps, k.Faint.Render("○ "+lv))
 			}
 		}
-		return []string{k.Faint.Render("faster ") + strings.Join(ps, k.Muted.Render(" ── ")) + k.Faint.Render(" smarter"), "", k.Faint.Italic(true).Render(blurb)}
+		return []string{k.Faint.Render("faster ") + strings.Join(ps, k.Muted.Render(" ── ")) + k.Faint.Render(" smarter")}
 	}
 	var dots []string
 	for i := range levels {
@@ -468,7 +492,7 @@ func (l look) slider(k kit, levels []string, at int, blurb string) []string {
 			dots = append(dots, k.Muted.Render("▯"))
 		}
 	}
-	return []string{strings.Join(dots, "") + "  " + k.Accent.Bold(true).Render(levels[at]) + k.Faint.Render("  "+blurb)}
+	return []string{strings.Join(dots, "") + "  " + k.Accent.Bold(true).Render(levels[at])}
 }
 
 // The progress states every look shares, so ✓ and ✗ mean the same thing
