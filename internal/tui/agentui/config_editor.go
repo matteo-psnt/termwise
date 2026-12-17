@@ -57,7 +57,11 @@ func valuePickerOptions(def config.SettingDef) []slashOption {
 	case config.KindToggle:
 		return simpleOptions([]string{"On", "Off"})
 	case config.KindTheme:
-		return simpleOptions(theme.Names())
+		out := make([]slashOption, 0, len(theme.Names()))
+		for _, n := range theme.Names() {
+			out = append(out, slashOption{Label: theme.Label(n), Value: n})
+		}
+		return out
 	case config.KindEnum:
 		return simpleOptions(def.Options)
 	}
@@ -113,7 +117,7 @@ func (m Model) openConfigEditor() Model {
 			cfg = loaded
 		}
 	}
-	chooser := newSlashPicker("/config", "Settings", "Choose a setting to edit.", configChooserOptions(cfg), "")
+	chooser := newSlashPicker("/config", "Settings", "", configChooserOptions(cfg), "")
 	m.configEditor = &configEditor{
 		cfg:     cfg,
 		chooser: chooser,

@@ -9,6 +9,7 @@ import (
 	"charm.land/lipgloss/v2"
 
 	"github.com/matteo-psnt/termwise/internal/theme"
+	"github.com/matteo-psnt/termwise/internal/tui/look"
 )
 
 // Renderer holds the config needed to render thread entries.
@@ -16,6 +17,7 @@ import (
 // with all presentation config in one place.
 type Renderer struct {
 	styles  Styles
+	look    look.Styles
 	glamour *glamour.TermRenderer
 	// width is the wrap width for text glamour does not render (thinking).
 	// Zero means do not wrap.
@@ -49,6 +51,7 @@ func newRenderer(hasDarkBg bool, palette theme.Palette, width int) Renderer {
 	gr, _ := glamour.NewTermRenderer(glamour.WithStyles(cfg), glamour.WithWordWrap(width))
 	return Renderer{
 		styles:  newStyles(hasDarkBg, palette),
+		look:    look.New(hasDarkBg, palette),
 		glamour: gr,
 		width:   width,
 	}

@@ -33,6 +33,9 @@ type slashCommand struct {
 	// effect live, and again with the original value on cancel to revert.
 	// nil means the command has no live-preview behavior.
 	Preview func(m Model, value string) Model
+	// Session applies a picked value to this session only, without saving
+	// it. nil means the command's picker doesn't offer s.
+	Session func(m Model, value string) (tea.Model, tea.Cmd)
 }
 
 // slashCommands is the registry of built-in slash commands, in dropdown order.
@@ -47,6 +50,7 @@ func init() {
 			ArgOptions:  effortArgOptions,
 			Run:         runEffort,
 			Preview:     previewEffort,
+			Session:     sessionEffort,
 		},
 		{
 			Name:        "/model",
@@ -161,8 +165,13 @@ func themeArgOptions(_ Model) []string { return theme.Names() }
 // through to the model as an ordinary prompt.
 func runTheme(m Model, args []string) (tea.Model, tea.Cmd) {
 	if len(args) == 0 {
-		return m.openSlashPicker("/theme", "Theme", "Color scheme for the interface.",
-			simpleOptions(themeArgOptions(m)), m.themeName)
+		opts := make([]slashOption, 0, len(theme.Names()))
+		for _, n := range theme.Names() {
+			opts = append(opts, slashOption{Label: theme.Label(n), Value: n})
+		}
+		p := newSlashPicker("/theme", "Theme", "", opts, m.themeName)
+		p.filterable = true
+		return m.openSlashPicker(p)
 	}
 	name := theme.Normalize(args[0])
 	if !theme.IsValid(name) {
@@ -206,7 +215,10 @@ func runEffort(m Model, args []string) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	if len(args) == 0 {
-		return m.openSlashPicker("/effort", "Reasoning effort", "How much the model thinks before responding.", simpleOptions(effortArgOptions(m)), m.effort)
+		p := newSlashPicker("/effort", "Effort", m.modelShortName(), simpleOptions(effortArgOptions(m)), cmp.Or(m.effort, config.DefaultEffort))
+		p.slider = true
+		p.session = true
+		return m.openSlashPicker(p)
 	}
 	level := normalizeEffortInput(args[0])
 	if level == "" {
@@ -225,6 +237,14 @@ func runEffort(m Model, args []string) (tea.Model, tea.Cmd) {
 		}
 	}
 	m.appendThreadEntries(SystemEntry{Content: "Effort set to " + level + "."})
+	m.refreshViewport()
+	return m, nil
+}
+
+// sessionEffort applies an effort level without saving it.
+func sessionEffort(m Model, value string) (tea.Model, tea.Cmd) {
+	m = previewEffort(m, value)
+	m.appendThreadEntries(SystemEntry{Content: "Effort set to " + value + " for this session."})
 	m.refreshViewport()
 	return m, nil
 }
@@ -336,7 +356,7 @@ func runModel(m Model, args []string) (tea.Model, tea.Cmd) {
 			m.refreshViewport()
 			return m, nil
 		}
-		return m.openSlashPicker("/model", "Active model", "Switch the model used for this session.", opts, modelOptionFor(m.providerName, m.modelID))
+		return m.openSlashPicker(newSlashPicker("/model", "Model", "", opts, modelOptionFor(m.providerName, m.modelID)))
 	}
 	providerName, modelID, ok := strings.Cut(args[0], "/")
 	if !ok || providerName == "" || modelID == "" {
