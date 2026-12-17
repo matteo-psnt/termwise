@@ -42,7 +42,9 @@ func (m Model) handleSlashDropdownKey(msg tea.KeyPressMsg, matches []slashMatch)
 		// dropdown selection always executes the right command (not whatever
 		// raw prefix the user typed).
 		m.slashSel.clamp(len(matches))
-		return m.acceptCompletion(matches, &m.slashSel), false
+		m.acceptCompletion(matches, &m.slashSel)
+		return m, false
 	}
-	return m.handleCompletionNav(msg, matches, &m.slashSel)
+	handled := m.handleCompletionNav(msg, matches, &m.slashSel)
+	return m, handled
 }
