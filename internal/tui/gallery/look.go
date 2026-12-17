@@ -405,6 +405,19 @@ func (l look) field(k kit, label string, in lineInput, ph string, focused bool, 
 	return []string{k.Faint.Render(strings.ToLower(label)+": ") + val}
 }
 
+// filter draws a one-line filter for a list, shown once something is typed.
+func (l look) filter(k kit, in lineInput) string {
+	switch l {
+	case lookEdge:
+		return k.Accent.Render("› ") + in.render(k, "", true)
+	case lookNumbered:
+		return k.Faint.Render("Filter: ") + in.render(k, "", true)
+	case lookDialog:
+		return k.Accent.Render("> ") + in.render(k, "", true)
+	}
+	return k.Faint.Render("filter: ") + in.render(k, "", true)
+}
+
 // slider draws a level picker moved with ←/→.
 func (l look) slider(k kit, levels []string, at int, blurb string) []string {
 	switch l {
@@ -422,7 +435,7 @@ func (l look) slider(k kit, levels []string, at int, blurb string) []string {
 		lead := "faster   "
 		line, caret := k.Faint.Render(lead), strings.Repeat(" ", len(lead))
 		for i, lv := range levels {
-			label := strconv.Itoa(i+1) + " " + lv
+			label := lv
 			if i == at {
 				line += k.Accent.Bold(true).Render(label)
 				caret += k.Accent.Render(strings.Repeat("▔", len(label)))

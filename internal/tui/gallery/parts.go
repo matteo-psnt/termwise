@@ -398,8 +398,12 @@ func (v themePart) previewTheme() string {
 
 func (v themePart) view(k kit, l look, w, _ int) string {
 	in := l.inner(w)
-	body := l.field(k, "Search", v.search, "Type to filter", true, in)
-	body = append(body, "")
+	// No search box: with a handful of themes it would outweigh the list.
+	// Typing filters, and the filter shows once there is something in it.
+	var body []string
+	if v.search.value != "" {
+		body = append(body, l.filter(k, v.search), "")
+	}
 	if len(v.names) == 0 {
 		body = append(body, k.Faint.Render("No themes match."))
 	} else {
@@ -414,7 +418,7 @@ func (v themePart) view(k kit, l look, w, _ int) string {
 		title: "Theme",
 		sub:   "The whole screen previews the theme under the cursor",
 		body:  body,
-		hints: []string{"↑↓", "preview", "enter", "keep", "esc", "put back"},
+		hints: []string{"↑↓", "preview", "type", "filter", "enter", "keep", "esc", "put back"},
 	})
 }
 
