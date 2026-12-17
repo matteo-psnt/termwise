@@ -21,7 +21,7 @@ env_var  = "ANTHROPIC_API_KEY"
 model    = "claude-haiku-4-5-20251001"
 
 [settings]
-theme      = "ocean"
+theme      = "nord"
 keybinding = "^T"
 llm_judge  = true
 `)
@@ -37,7 +37,7 @@ llm_judge  = true
 	assertEqual(t, "selected_provider", "anthropic", cfg.SelectedProvider)
 	assertEqual(t, "providers.anthropic.auth", "env", cfg.Providers["anthropic"].Auth)
 	assertEqual(t, "providers.anthropic.model", "claude-haiku-4-5-20251001", cfg.Providers["anthropic"].Model)
-	assertEqual(t, "settings.theme", "ocean", cfg.Settings.Theme)
+	assertEqual(t, "settings.theme", "nord", cfg.Settings.Theme)
 	assertEqual(t, "settings.keybinding", "^T", cfg.Settings.Keybinding)
 
 	if !ResolveBoolSetting(cfg, "llm_judge") {
@@ -106,7 +106,7 @@ func TestSaveAndLoadRoundtrip(t *testing.T) {
 		Providers: map[string]ProviderConfig{
 			"openai": {Auth: "env", EnvVar: "OPENAI_API_KEY", Model: "gpt-4o"},
 		},
-		Settings: SettingsConfig{Theme: "ocean", Keybinding: "^T", LLMJudge: boolPtr(true)},
+		Settings: SettingsConfig{Theme: "nord", Keybinding: "^T", LLMJudge: boolPtr(true)},
 	}
 
 	if err := SaveConfig(path, original); err != nil {

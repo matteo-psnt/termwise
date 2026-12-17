@@ -9,7 +9,7 @@ import (
 )
 
 // Width 0 keeps these tests about structure rather than wrapping.
-func testRenderer() Renderer { return newRenderer(true, theme.Get("forest"), 0) }
+func testRenderer() Renderer { return newRenderer(true, theme.Get("nord"), 0) }
 
 // indentOf reports the leading-space count of a rendered line, ignoring colour.
 func indentOf(line string) int {
@@ -126,7 +126,7 @@ func TestParallelToolResultsLandUnderTheirCalls(t *testing.T) {
 // system prompt.
 func TestMarkdownHeadingsRenderWithoutLiteralHashes(t *testing.T) {
 	for _, dark := range []bool{false, true} {
-		r := newRenderer(dark, theme.Get("forest"), 0)
+		r := newRenderer(dark, theme.Get("nord"), 0)
 		out := stripANSI(renderMarkdown("# One\n\n## Two\n\n### Three\n\nbody\n", r.glamour))
 		for _, bad := range []string{"## ", "### "} {
 			if strings.Contains(out, bad) {
@@ -141,7 +141,7 @@ func TestMarkdownHeadingsRenderWithoutLiteralHashes(t *testing.T) {
 // tail of every long paragraph was simply not drawn.
 func TestLongProseWrapsToTheRenderWidth(t *testing.T) {
 	const width = 40
-	r := newRenderer(true, theme.Get("forest"), width)
+	r := newRenderer(true, theme.Get("nord"), width)
 
 	long := "Essentially it is a simple session manager that keeps track of " +
 		"logged-in users and automatically expires them after thirty minutes."
