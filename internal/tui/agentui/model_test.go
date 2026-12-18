@@ -234,3 +234,24 @@ func TestTextReplyClearsShellCommand(t *testing.T) {
 		t.Fatalf("expected shell result to clear after plain text response, got %q", m.shellCommand)
 	}
 }
+
+// Only the accept key puts a proposed command on the prompt. Ctrl+C and the
+// close key leave the shell line as the user had it.
+func TestQuitKeysDoNotHandOverAnUnacceptedProposal(t *testing.T) {
+	for _, key := range []tea.KeyPressMsg{
+		{Code: 'c', Mod: tea.ModCtrl},
+		{Code: 't', Mod: tea.ModCtrl}, // the close key below
+	} {
+		m := applyAll(newEventTestModel(t), agent.Done{Proposal: "rm -rf build"})
+		m.closeKey = "^T"
+		next, _ := m.handleKey(key)
+		if got := next.(Model).exitShellCommand(); got != "" {
+			t.Errorf("%s at a proposal handed %q to the shell", key.String(), got)
+		}
+	}
+	m := applyAll(newEventTestModel(t), agent.Done{Proposal: "rm -rf build"})
+	next, _ := m.handleKey(tea.KeyPressMsg{Code: 'a', Text: "a"})
+	if got := next.(Model).exitShellCommand(); got != "rm -rf build" {
+		t.Errorf("accept handed %q, want the command", got)
+	}
+}

@@ -323,11 +323,15 @@ func (m Model) exitShellCommand() string {
 
 // handleKey handles all keyboard input based on current state.
 func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+	// The quit keys leave without accepting: a pending proposal must not
+	// replace the line the user had typed. Only the accept key hands it on.
 	if msg.String() == "ctrl+c" {
+		m.clearShellCommand()
 		return m.quit()
 	}
 	if m.closeKey != "" {
 		if zsh, ok := keybinding.KeyMsgToZsh(msg.Key()); ok && zsh == m.closeKey {
+			m.clearShellCommand()
 			return m.quit()
 		}
 	}
