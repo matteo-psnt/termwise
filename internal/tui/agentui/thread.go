@@ -8,6 +8,7 @@ import (
 	"charm.land/lipgloss/v2"
 
 	"github.com/matteo-psnt/termwise/internal/theme"
+	"github.com/matteo-psnt/termwise/internal/tty"
 	"github.com/matteo-psnt/termwise/internal/tui/look"
 )
 
@@ -105,14 +106,14 @@ const threadGutter = 2
 type UserEntry struct{ Content string }
 
 func (e UserEntry) render(r Renderer) string {
-	return r.styles.UserSymbol.Render("› ") + hangingIndent(e.Content, 2)
+	return r.styles.UserSymbol.Render("› ") + hangingIndent(tty.VisibleControls(e.Content), 2)
 }
 
 // AssistantEntry is text output from the model (direct or via the respond tool).
 type AssistantEntry struct{ Content string }
 
 func (e AssistantEntry) render(r Renderer) string {
-	text := strings.TrimLeft(renderMarkdown(e.Content, r.glamour), "\n")
+	text := strings.TrimLeft(renderMarkdown(tty.VisibleControls(e.Content), r.glamour), "\n")
 	return r.styles.TWSymbol.Render("◆ ") + hangingIndent(text, 2)
 }
 
@@ -121,7 +122,7 @@ func (e AssistantEntry) render(r Renderer) string {
 type ThinkingEntry struct{ Content string }
 
 func (e ThinkingEntry) render(r Renderer) string {
-	text := strings.TrimSpace(e.Content)
+	text := strings.TrimSpace(tty.VisibleControls(e.Content))
 	if text == "" {
 		return r.styles.ActionHints.Render("✻ thinking…")
 	}
@@ -173,7 +174,7 @@ func (e ToolCallEntry) render(r Renderer) string {
 	name := strings.ToLower(e.Name)
 	body := name
 	if e.Detail != "" {
-		body = name + r.styles.ToolCall.Render("("+e.Detail+")")
+		body = name + r.styles.ToolCall.Render("("+tty.VisibleControls(e.Detail)+")")
 	}
 	return toolCallPrefix + icon + body
 }
@@ -185,7 +186,7 @@ type ToolResultEntry struct {
 }
 
 func (e ToolResultEntry) render(r Renderer) string {
-	lines := strings.Split(strings.TrimRight(e.Content, "\n"), "\n")
+	lines := strings.Split(strings.TrimRight(tty.VisibleControls(e.Content), "\n"), "\n")
 	total := len(lines)
 	display := lines
 	truncated := 0
@@ -219,14 +220,14 @@ func (e ToolResultEntry) render(r Renderer) string {
 type CommandEntry struct{ Content string }
 
 func (e CommandEntry) render(r Renderer) string {
-	return r.styles.TWSymbol.Render("◆ ") + "$ " + r.styles.Command.Render(hangingIndent(e.Content, 4))
+	return r.styles.TWSymbol.Render("◆ ") + "$ " + r.styles.Command.Render(hangingIndent(tty.VisibleControls(e.Content), 4))
 }
 
 // ErrorEntry shows an inline error message.
 type ErrorEntry struct{ Content string }
 
 func (e ErrorEntry) render(r Renderer) string {
-	return r.styles.Error.Render("Error: " + hangingIndent(e.Content, 2))
+	return r.styles.Error.Render("Error: " + hangingIndent(tty.VisibleControls(e.Content), 2))
 }
 
 // SystemEntry is an informational message from termwise itself
@@ -234,7 +235,7 @@ func (e ErrorEntry) render(r Renderer) string {
 type SystemEntry struct{ Content string }
 
 func (e SystemEntry) render(r Renderer) string {
-	return r.styles.ActionHints.Render(hangingIndent(e.Content, 2))
+	return r.styles.ActionHints.Render(hangingIndent(tty.VisibleControls(e.Content), 2))
 }
 
 // hangingIndent prefixes every line after the first with `width` spaces, so

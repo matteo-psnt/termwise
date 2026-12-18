@@ -5,6 +5,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/matteo-psnt/termwise/internal/tty"
 	"github.com/matteo-psnt/termwise/internal/tui/look"
 )
 
@@ -102,7 +103,7 @@ func (commandProposalMode) renderInputRow(m Model, vpW int) string {
 func (m Model) commandLines(cmd string, w int) []string {
 	s := m.renderer.look
 	var out []string
-	for i, raw := range strings.Split(cmd, "\n") {
+	for i, raw := range strings.Split(tty.VisibleControls(cmd), "\n") {
 		for j, seg := range wrapToWidth(raw, max(w-2, 1)) {
 			lead := "  "
 			if i == 0 && j == 0 {

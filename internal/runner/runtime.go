@@ -52,6 +52,9 @@ const markdownWidth = 80
 
 func writeRenderedText(text string, isTTY bool, themeName string) {
 	if isTTY {
+		// Control characters in the model's text would act on the terminal
+		// (clear, retitle, write the clipboard) instead of being read.
+		text = tty.VisibleControls(text)
 		dark := lipgloss.HasDarkBackground(os.Stdin, os.Stdout)
 		if gr, err := look.NewMarkdown(dark, theme.Get(themeName), markdownWidth); err == nil {
 			if rendered, err := gr.Render(text); err == nil {
@@ -73,6 +76,12 @@ type finalOutput struct {
 // can be piped or pasted; text is rendered as markdown on a terminal.
 func writeFinalOutput(output finalOutput, isTTY bool, themeName string) error {
 	if output.Command {
+		// Piped or captured, the exact command, which a script may run; on a
+		// terminal, its control characters shown rather than obeyed.
+		if isTTY {
+			fmt.Println(tty.VisibleControls(output.Content))
+			return nil
+		}
 		fmt.Println(output.Content)
 		return nil
 	}
