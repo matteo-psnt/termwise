@@ -4,11 +4,8 @@ import (
 	"charm.land/fantasy"
 
 	"context"
-	"errors"
 	"fmt"
 	"os"
-	"os/exec"
-	"strings"
 
 	"github.com/matteo-psnt/termwise/internal/cliname"
 
@@ -168,19 +165,7 @@ func resolveKey(name string, pc ProviderConfig) (string, error) {
 		if pc.APIKeyCmd == "" {
 			return "", fmt.Errorf("auth is \"cmd\" but api_key_cmd is not set in [providers.%s]", name)
 		}
-		out, err := exec.Command("sh", "-c", pc.APIKeyCmd).Output()
-		if err != nil {
-			var exitErr *exec.ExitError
-			if errors.As(err, &exitErr) && len(exitErr.Stderr) > 0 {
-				return "", fmt.Errorf("%s", strings.TrimSpace(string(exitErr.Stderr)))
-			}
-			return "", fmt.Errorf("api_key_cmd failed: %w", err)
-		}
-		key := strings.TrimSpace(string(out))
-		if key == "" {
-			return "", fmt.Errorf("api_key_cmd produced no output")
-		}
-		return key, nil
+		return runAPIKeyCmd(pc.APIKeyCmd)
 
 	case "chatgpt":
 		// Sign in with ChatGPT: the provider fetches and refreshes its own
