@@ -45,9 +45,9 @@ func LoadConfig(path string) (FileConfig, bool, error) {
 
 // CheckConfigWarnings returns human-readable warnings about the config file
 // at path: one per unknown key and one per unknown effort level. Returns nil
-// when the file does not exist, cannot be read, or has nothing to warn about. Intended to be
-// called once at startup so stale keys (e.g. from older versions of termwise)
-// surface to the user without blocking the command.
+// when the file does not exist, cannot be read, or has nothing to warn about.
+// Intended to be called once at startup so stale keys (e.g. from older
+// versions of termwise) surface to the user without blocking the command.
 func CheckConfigWarnings(path string) []string {
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -109,6 +109,13 @@ func SaveConfig(path string, cfg FileConfig) error {
 // same directory, syncs it, chmods it to 0600, then renames it into place.
 // The directory is created with mode 0700 if it does not exist.
 func atomicWriteFile(path string, data []byte) (err error) {
+	// Renaming over a symlink would replace the link with a plain file and
+	// cut the config loose from the dotfiles repo it lives in. Write to the
+	// file it points to, in that file's directory so the rename stays on
+	// one filesystem.
+	if target, err := filepath.EvalSymlinks(path); err == nil {
+		path = target
+	}
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return fmt.Errorf("creating directory: %w", err)
