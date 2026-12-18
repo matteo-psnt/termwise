@@ -22,9 +22,9 @@ type ProviderConfig struct {
 	Model   string `toml:"model,omitempty"`
 	BaseURL string `toml:"base_url,omitempty"`
 
-	// Effort is the reasoning effort level ("low" | "medium" | "high") for
-	// thinking-capable models. Empty means use the default. Ignored when the
-	// active model does not support reasoning effort.
+	// Effort is the reasoning effort level for thinking-capable models, one
+	// of KnownEffortLevels. Empty, or a level the model does not accept, means
+	// the default. Ignored when the active model cannot think.
 	Effort string `toml:"effort,omitempty"`
 }
 

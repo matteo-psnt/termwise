@@ -18,6 +18,7 @@ import (
 	"github.com/matteo-psnt/termwise/internal/cliname"
 	"github.com/matteo-psnt/termwise/internal/config"
 	"github.com/matteo-psnt/termwise/internal/provider"
+	"github.com/matteo-psnt/termwise/internal/tty"
 	"github.com/matteo-psnt/termwise/internal/tui/configui"
 )
 
@@ -46,6 +47,12 @@ var configCmd = &cobra.Command{
 		}
 		cfg, exists, err := config.LoadConfig(cfgPath)
 		if err != nil {
+			// Without a terminal there is no one to work an editor, and
+			// starting one would hang a script or CI job: say what is wrong
+			// and how to fix it instead.
+			if !interactive() {
+				return fmt.Errorf("%w\n  %s", err, repairHint())
+			}
 			// Config exists but failed to parse — open it in $EDITOR so the
 			// user can repair it directly. The TUI is recovery, not a dead end.
 			fmt.Fprintf(os.Stderr, "Warning: %s\n\nOpening file for repair — fix it and save, or delete it to start fresh.\n\n", err)
@@ -635,6 +642,16 @@ func authSummary(providerName string, pc config.ProviderConfig) string {
 }
 
 // editConfig opens the config file in $EDITOR.
+// interactive reports whether a person is at the terminal to answer a
+// prompt or work an editor.
+func interactive() bool {
+	return tty.IsTerminal(os.Stdin) && tty.IsTerminal(os.Stdout)
+}
+
+func repairHint() string {
+	return fmt.Sprintf("Run `%s config --edit` to repair it", cliname.Name())
+}
+
 func editConfig() error {
 	cfgPath, err := config.DefaultConfigPath()
 	if err != nil {

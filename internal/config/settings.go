@@ -2,6 +2,7 @@ package config
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/matteo-psnt/termwise/internal/catalog"
@@ -179,18 +180,31 @@ var EffortLevels = []string{"low", "medium", "high"}
 // DefaultEffort is the effective effort when none is configured.
 const DefaultEffort = "medium"
 
+// KnownEffortLevels is every effort level a current model accepts. A
+// configured effort outside it is a typo, and startup warns about it.
+var KnownEffortLevels = []string{"low", "medium", "high", "xhigh", "max"}
+
 // EffectiveEffort returns the effort to send for a model on a given provider:
-// the configured value, or DefaultEffort for models that can think, or empty
-// for the rest. The provider turns it into an effort level or, for models
-// like Haiku 4.5 that take a token budget, a budget.
+// the configured value when the model accepts it, else DefaultEffort, or
+// empty for models that cannot think. A typo or a level this model does not
+// take never reaches the API, where it would fail the request. The provider
+// turns it into an effort level or, for models without levels, a budget.
 func EffectiveEffort(provider, modelID, configured string) string {
-	if md, ok := catalog.Lookup(provider, modelID); !ok || !md.CanThink() {
+	md, ok := catalog.Lookup(provider, modelID)
+	if !ok || !md.CanThink() {
 		return ""
 	}
-	if configured != "" {
+	accepted := md.EffortLevels
+	if len(accepted) == 0 {
+		accepted = EffortLevels // turned into a thinking budget
+	}
+	if slices.Contains(accepted, configured) {
 		return configured
 	}
-	return DefaultEffort
+	if slices.Contains(accepted, DefaultEffort) {
+		return DefaultEffort
+	}
+	return ""
 }
 
 // ResolveBoolSetting returns the effective boolean value for a setting by key,
