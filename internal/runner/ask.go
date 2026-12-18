@@ -22,6 +22,9 @@ const (
 	// cap any more (a reasoning model can stream for a while), so the run as
 	// a whole needs one: a script calling `tw ask` must not hang.
 	askTimeout = 3 * time.Minute
+	// askMaxSteps caps model round-trips in one `tw ask` run, so a model
+	// stuck calling tools fails with a reason instead of at the timeout.
+	askMaxSteps = 50
 )
 
 // Ask runs the non-interactive headless agent path used by `tw ask`.
@@ -58,6 +61,7 @@ func newAskSession(rt runtimeContext) *agent.Session {
 		Effort:        config.EffectiveEffort(rt.providerName, rt.modelID, rt.providerCfg.Effort),
 		ContextWindow: md.ContextWindow,
 		NeedsApproval: allowlist.NeedsApproval,
+		MaxSteps:      askMaxSteps,
 	})
 }
 

@@ -61,5 +61,13 @@ func Judge(ctx context.Context, model fantasy.LanguageModel, command string) (bo
 	if err != nil {
 		return false, err
 	}
-	return strings.ToLower(reply) == "safe", nil
+	return isSafeVerdict(reply), nil
+}
+
+// isSafeVerdict reads the judge's one-word answer. Models dress it up
+// ("Safe.", "**safe**"), so punctuation and emphasis around the word are
+// ignored; anything more than the bare word is unsafe.
+func isSafeVerdict(reply string) bool {
+	word := strings.Trim(strings.ToLower(reply), " \t\r\n*_`'\".!,;:")
+	return word == "safe"
 }
