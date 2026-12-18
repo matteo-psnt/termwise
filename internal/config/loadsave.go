@@ -113,9 +113,7 @@ func atomicWriteFile(path string, data []byte) (err error) {
 	// cut the config loose from the dotfiles repo it lives in. Write to the
 	// file it points to, in that file's directory so the rename stays on
 	// one filesystem.
-	if target, err := filepath.EvalSymlinks(path); err == nil {
-		path = target
-	}
+	path = resolveLink(path)
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return fmt.Errorf("creating directory: %w", err)
@@ -150,4 +148,26 @@ func atomicWriteFile(path string, data []byte) (err error) {
 		return fmt.Errorf("saving %s: %w", path, err)
 	}
 	return nil
+}
+
+// resolveLink returns the file a symlink at path points to, following any
+// chain of links, or path itself when it is not a link. A link whose target
+// does not exist yet still resolves, so the first save creates the target
+// rather than replacing the link.
+func resolveLink(path string) string {
+	for range 40 { // the usual limit on link chains
+		fi, err := os.Lstat(path)
+		if err != nil || fi.Mode()&os.ModeSymlink == 0 {
+			return path
+		}
+		target, err := os.Readlink(path)
+		if err != nil {
+			return path
+		}
+		if !filepath.IsAbs(target) {
+			target = filepath.Join(filepath.Dir(path), target)
+		}
+		path = target
+	}
+	return path
 }

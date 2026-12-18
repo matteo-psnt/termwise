@@ -185,8 +185,8 @@ const DefaultEffort = "medium"
 var KnownEffortLevels = []string{"low", "medium", "high", "xhigh", "max"}
 
 // EffectiveEffort returns the effort to send for a model on a given provider:
-// the configured value when the model accepts it, else DefaultEffort, or
-// empty for models that cannot think. A typo or a level this model does not
+// the configured value when the model accepts it, the nearest lower level it
+// does accept, else DefaultEffort, or empty for models that cannot think. A typo or a level this model does not
 // take never reaches the API, where it would fail the request. The provider
 // turns it into an effort level or, for models without levels, a budget.
 func EffectiveEffort(provider, modelID, configured string) string {
@@ -200,6 +200,16 @@ func EffectiveEffort(provider, modelID, configured string) string {
 	}
 	if slices.Contains(accepted, configured) {
 		return configured
+	}
+	// A real level this model does not take ("max" where it stops at
+	// "xhigh") steps down to the nearest one it does, as asked-for effort
+	// should not drop all the way to the default.
+	if i := slices.Index(KnownEffortLevels, configured); i >= 0 {
+		for j := i - 1; j >= 0; j-- {
+			if slices.Contains(accepted, KnownEffortLevels[j]) {
+				return KnownEffortLevels[j]
+			}
+		}
 	}
 	if slices.Contains(accepted, DefaultEffort) {
 		return DefaultEffort
