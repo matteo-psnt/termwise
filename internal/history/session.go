@@ -38,7 +38,23 @@ func (s *SessionStore) Save(session Session) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(s.filePath(session.ID), data, 0o600)
+	// Write a temp file and rename it over the old one: writing in place, a
+	// crash or a full disk mid-write leaves half a file, and the session is
+	// lost on the next resume.
+	path := s.filePath(session.ID)
+	tmp, err := os.CreateTemp(s.dir, filepath.Base(path)+".*.tmp")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tmp.Name()) //nolint:errcheck // gone after a successful rename
+	if _, err := tmp.Write(data); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	return os.Rename(tmp.Name(), path)
 }
 
 // Load retrieves a session by ID. Returns (session, true, nil) if found,
