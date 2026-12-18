@@ -185,7 +185,11 @@ func newModel(cfg modelConfig) Model {
 		})
 	}
 
-	return Model{shell: sh}
+	m := Model{shell: sh}
+	if cfg.initialSession != nil && len(cfg.initialSession.Messages) > 0 {
+		m.resumeModel(cfg.initialSession)
+	}
+	return m
 }
 
 // Init implements tea.Model.
@@ -375,6 +379,23 @@ var modes = map[tuiState]mode{
 }
 
 func modeFor(s tuiState) mode { return modes[s] }
+
+// resumeModel switches to the provider and model a resumed session used, in
+// memory only: the default for new sessions stays as configured. When that
+// model cannot be set up any more, the current one stays and the thread
+// says so.
+func (m *Model) resumeModel(s *history.Session) {
+	if s == nil || s.ProviderName == "" || s.ModelID == "" {
+		return
+	}
+	if s.ProviderName == m.providerName && s.ModelID == m.modelID {
+		return
+	}
+	if err := m.applyModel(s.ProviderName, s.ModelID); err != nil {
+		m.thread = append(m.thread, SystemEntry{Content: fmt.Sprintf(
+			"This conversation used %s, which isn't set up now; continuing on %s.", s.ModelID, m.modelID)})
+	}
+}
 
 // applyModel swaps the active provider client to the given provider+model
 // in memory only. Existing conversation messages are preserved. Use this for
