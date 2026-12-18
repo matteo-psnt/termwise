@@ -42,3 +42,24 @@ jobs:
           # build of golangci-lint that cannot read a version:"2" config, and
           # refuses a go.mod targeting a newer Go than it was built with.
           version: v2.15.0
+
+  fuzz:
+    # A short run of every fuzz target per PR. Longer runs are for local use:
+    # go test ./internal/allowlist -run '^$' -fuzz FuzzApprovedCommandCannotCarryAWrite -fuzztime 10m
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Fuzz each target for 30s
+        run: |
+          # go test runs one fuzz target at a time, so list them and loop.
+          for pkg in $(go list ./...); do
+            for target in $(go test -list '^Fuzz' "$pkg" | grep '^Fuzz' || true); do
+              echo "::group::$pkg $target"
+              go test "$pkg" -run '^$' -fuzz "^${target}\$" -fuzztime 30s
+              echo "::endgroup::"
+            done
+          done
