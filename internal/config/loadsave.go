@@ -5,8 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/pelletier/go-toml/v2"
@@ -42,8 +44,8 @@ func LoadConfig(path string) (FileConfig, bool, error) {
 }
 
 // CheckConfigWarnings returns human-readable warnings about the config file
-// at path — currently, one entry per unknown key. Returns nil when the file
-// does not exist, cannot be read, or contains only known keys. Intended to be
+// at path: one per unknown key and one per unknown effort level. Returns nil
+// when the file does not exist, cannot be read, or has nothing to warn about. Intended to be
 // called once at startup so stale keys (e.g. from older versions of termwise)
 // surface to the user without blocking the command.
 func CheckConfigWarnings(path string) []string {
@@ -51,23 +53,27 @@ func CheckConfigWarnings(path string) []string {
 	if err != nil {
 		return nil
 	}
+	displayPath := shortenHomePath(path)
+	var out []string
 	dec := toml.NewDecoder(bytes.NewReader(data))
 	dec.DisallowUnknownFields()
 	var probe FileConfig
-	err = dec.Decode(&probe)
-	if err == nil {
-		return nil
-	}
 	var sm *toml.StrictMissingError
-	if !errors.As(err, &sm) {
-		return nil
+	if err := dec.Decode(&probe); errors.As(err, &sm) {
+		for _, de := range sm.Errors {
+			key := strings.Join(de.Key(), ".")
+			line, _ := de.Position()
+			out = append(out, fmt.Sprintf("%s:%d: unknown key %q (ignored; remove to silence)", displayPath, line, key))
+		}
 	}
-	displayPath := shortenHomePath(path)
-	out := make([]string, 0, len(sm.Errors))
-	for _, de := range sm.Errors {
-		key := strings.Join(de.Key(), ".")
-		line, _ := de.Position()
-		out = append(out, fmt.Sprintf("%s:%d: unknown key %q (ignored; remove to silence)", displayPath, line, key))
+	var cfg FileConfig
+	if toml.Unmarshal(data, &cfg) == nil {
+		for _, name := range slices.Sorted(maps.Keys(cfg.Providers)) {
+			if e := cfg.Providers[name].Effort; e != "" && !slices.Contains(KnownEffortLevels, e) {
+				out = append(out, fmt.Sprintf("%s: providers.%s.effort %q is not an effort level (using the default; set one of %s)",
+					displayPath, name, e, strings.Join(KnownEffortLevels, ", ")))
+			}
+		}
 	}
 	return out
 }
