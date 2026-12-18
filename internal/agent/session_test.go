@@ -388,3 +388,35 @@ func TestNewRunWaitsForCancelledRun(t *testing.T) {
 		t.Errorf("history roles = %v", roles)
 	}
 }
+
+// A model stuck calling tools must not keep a capped run going for ever: it
+// ends with an error that says why.
+func TestRunStopsAtMaxSteps(t *testing.T) {
+	var steps []agenttest.Step
+	for range 10 {
+		steps = append(steps, agenttest.Step{ToolCalls: []agenttest.ToolCall{{ID: "c", Name: "read", Input: `{"path":"session.go","limit":1}`}}})
+	}
+	m := agenttest.New(steps...)
+	s := NewSession(SessionConfig{Model: m, ProviderName: "fake", ModelID: "fake-model", Tools: tools.HeadlessDefs, MaxSteps: 3})
+
+	evs := collect(t, s.Run(context.Background(), "loop"), nil, nil)
+	failed, ok := lastEvent(t, evs).(Failed)
+	if !ok || !strings.Contains(failed.Err.Error(), "3 steps") {
+		t.Fatalf("last = %#v, want a Failed naming the step limit", lastEvent(t, evs))
+	}
+	if n := len(m.Calls()); n != 3 {
+		t.Errorf("model calls = %d, want 3", n)
+	}
+}
+
+// A run that finishes within the cap is untouched by it.
+func TestRunUnderMaxStepsFinishesNormally(t *testing.T) {
+	m := agenttest.New(
+		agenttest.Step{ToolCalls: []agenttest.ToolCall{{ID: "c", Name: "read", Input: `{"path":"session.go","limit":1}`}}},
+		agenttest.Step{Text: "done"},
+	)
+	s := NewSession(SessionConfig{Model: m, ProviderName: "fake", ModelID: "fake-model", Tools: tools.HeadlessDefs, MaxSteps: 2})
+	if done, ok := lastEvent(t, collect(t, s.Run(context.Background(), "q"), nil, nil)).(Done); !ok || done.Text != "done" {
+		t.Fatalf("want Done with the reply")
+	}
+}

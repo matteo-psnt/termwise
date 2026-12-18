@@ -181,3 +181,9 @@ func mustJSON(t *testing.T, v any) string {
 	}
 	return string(b)
 }
+
+func TestAskSessionIsCapped(t *testing.T) {
+	if got := newAskSession(runtimeContext{model: agenttest.New()}).Config().MaxSteps; got != askMaxSteps {
+		t.Errorf("MaxSteps = %d, want %d", got, askMaxSteps)
+	}
+}

@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sync"
 
 	"charm.land/fantasy"
@@ -26,6 +27,11 @@ type SessionConfig struct {
 	// NeedsApproval reports whether a bash command must be approved before
 	// it runs. Nil means every command runs.
 	NeedsApproval func(command string) bool
+
+	// MaxSteps caps the model round-trips in one run; 0 means no cap. A
+	// run with no one watching needs one, or a model stuck calling tools
+	// never lets it end.
+	MaxSteps int
 }
 
 // Session is one conversation with the model. It owns the message history
@@ -130,8 +136,13 @@ func (s *Session) run(ctx context.Context, prompt string, ch chan<- Event) {
 		turns     int
 		toolNames []string
 	)
+	var stopWhen []fantasy.StopCondition
+	if cfg.MaxSteps > 0 {
+		stopWhen = append(stopWhen, fantasy.StepCountIs(cfg.MaxSteps))
+	}
 	result, err := ag.Stream(ctx, fantasy.AgentStreamCall{
 		Messages: history,
+		StopWhen: stopWhen,
 		PrepareStep: func(ctx context.Context, o fantasy.PrepareStepFunctionOptions) (context.Context, fantasy.PrepareStepResult, error) {
 			// fantasy rebuilds each step from untrimmed messages, so output
 			// dropped in an earlier step is dropped again here (by call ID)
@@ -199,7 +210,12 @@ func (s *Session) run(ctx context.Context, prompt string, ch chan<- Event) {
 
 	done := Done{Proposal: rs.proposal, Turns: turns, Tools: toolNames}
 	if result != nil && len(result.Steps) > 0 {
-		done.Text = result.Steps[len(result.Steps)-1].Content.Text()
+		last := result.Steps[len(result.Steps)-1]
+		if cfg.MaxSteps > 0 && len(result.Steps) >= cfg.MaxSteps && rs.proposal == "" && len(last.Content.ToolCalls()) > 0 {
+			emit(Failed{Err: fmt.Errorf("stopped after %d steps: the model was still calling tools", cfg.MaxSteps)})
+			return
+		}
+		done.Text = last.Content.Text()
 	}
 	emit(done)
 }
