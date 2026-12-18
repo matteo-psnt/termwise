@@ -10,7 +10,10 @@ import (
 )
 
 const (
-	sessionsDir   = "sessions"
+	// sessionsDir changed from "sessions" when messages moved to fantasy's
+	// format. Files in the old directory are never read: a session that
+	// cannot be decoded must start fresh rather than resume half-parsed.
+	sessionsDir   = "sessions-v2"
 	sessionMaxAge = 30 * 24 * time.Hour
 )
 

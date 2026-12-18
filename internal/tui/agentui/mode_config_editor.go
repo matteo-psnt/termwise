@@ -1,12 +1,11 @@
 package agentui
 
 import (
-	"strings"
-
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/matteo-psnt/termwise/internal/config"
 	"github.com/matteo-psnt/termwise/internal/keybinding"
+	"github.com/matteo-psnt/termwise/internal/tui/look"
 )
 
 // configEditorMode is active while the /config two-level settings editor is
@@ -31,15 +30,15 @@ func (configEditorMode) handleKey(m Model, msg tea.KeyPressMsg) (tea.Model, tea.
 }
 
 func handleConfigChooserKey(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
-	updated, choice, submitted, cancelled := m.configEditor.chooser.Update(msg)
+	updated, res := m.configEditor.chooser.Update(msg)
 	m.configEditor.chooser = updated
-	if cancelled {
+	if res.cancelled {
 		m.configEditor = nil
 		m.state = stateIdle
 		return m, nil
 	}
-	if submitted {
-		def, ok := config.FindSetting(choice)
+	if res.submitted {
+		def, ok := config.FindSetting(res.value)
 		if !ok {
 			return m, nil
 		}
@@ -59,7 +58,7 @@ func openConfigValuePicker(m Model, def config.SettingDef) Model {
 		m.configEditor.phase = configPhaseCapture
 		return m
 	}
-	opts := valuePickerOptions(def)
+	opts := valuePickerOptions(m, def)
 	if opts == nil {
 		return m
 	}
@@ -101,17 +100,18 @@ func handleConfigValueKey(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		m.configEditor.phase = configPhaseChooser
 		return m, nil
 	}
-	prevCursor := m.configEditor.valuePicker.cursor
-	updated, choice, submitted, cancelled := m.configEditor.valuePicker.Update(msg)
+	before := m.configEditor.valuePicker.focused()
+	updated, res := m.configEditor.valuePicker.Update(msg)
 	m.configEditor.valuePicker = &updated
 	def := m.configEditor.setting
-	if cancelled {
+	choice := res.value
+	if res.cancelled {
 		m = applyConfigValue(m, def, m.configEditor.original)
 		m = backToChooser(m)
 		m.refreshViewport()
 		return m, nil
 	}
-	if submitted {
+	if res.submitted {
 		m = applyConfigValue(m, def, choice)
 		m.persistConfigValue(def, choice)
 		def.Set(&m.configEditor.cfg, choice)
@@ -120,8 +120,8 @@ func handleConfigValueKey(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		m.refreshViewport()
 		return m, nil
 	}
-	if updated.cursor != prevCursor && len(updated.options) > 0 {
-		m = applyConfigValue(m, def, updated.options[updated.cursor].Value)
+	if after := updated.focused(); after != before && after != "" {
+		m = applyConfigValue(m, def, after)
 		m.refreshViewport()
 	}
 	return m, nil
@@ -163,21 +163,13 @@ func (configEditorMode) renderInputRow(m Model, _ int) string {
 	return ""
 }
 
-// renderCaptureView shows the inline "Press a key…" prompt used when the user
-// is rebinding the shell hotkey. Matches the visual rhythm of the value picker:
-// title + subtitle + body + hint line.
+// renderCaptureView asks for the key to bind.
 func renderCaptureView(m Model) string {
 	def := m.configEditor.setting
-	var b strings.Builder
-	b.WriteString(m.renderer.styles.InputPrompt.Render(" "+def.Label) + "\n")
-	if def.Description != "" {
-		b.WriteString(m.renderer.styles.ActionHints.Render("  "+def.Description) + "\n")
-	}
-	b.WriteString("\n")
-	b.WriteString(m.renderer.styles.InputPrompt.Render("  Press a key…") + "\n")
-	b.WriteString("\n")
-	b.WriteString(m.renderer.styles.ActionHints.Render("  esc cancel"))
-	return b.String()
+	return m.renderer.look.Panel(look.Panel{
+		Title: def.Label,
+		Body:  []string{m.renderer.look.Accent.Render("Press a key…")},
+	}, m.renderer.width)
 }
 
 // helpBindings reuses idle bindings; the editor's own controls are inline.

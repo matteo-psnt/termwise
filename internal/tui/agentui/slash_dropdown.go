@@ -3,8 +3,7 @@ package agentui
 import tea "charm.land/bubbletea/v2"
 
 // openSlashPicker activates the slash-picker sub-TUI for the given command.
-func (m Model) openSlashPicker(cmd, title, subtitle string, options []slashOption, current string) (tea.Model, tea.Cmd) {
-	p := newSlashPicker(cmd, title, subtitle, options, current)
+func (m Model) openSlashPicker(p slashPicker) (tea.Model, tea.Cmd) {
 	m.slashPicker = &p
 	m.state = stateSlashPicker
 	return m, nil
@@ -43,7 +42,9 @@ func (m Model) handleSlashDropdownKey(msg tea.KeyPressMsg, matches []slashMatch)
 		// dropdown selection always executes the right command (not whatever
 		// raw prefix the user typed).
 		m.slashSel.clamp(len(matches))
-		return m.acceptCompletion(matches, &m.slashSel), false
+		m.acceptCompletion(matches, &m.slashSel)
+		return m, false
 	}
-	return m.handleCompletionNav(msg, matches, &m.slashSel)
+	handled := m.handleCompletionNav(msg, matches, &m.slashSel)
+	return m, handled
 }

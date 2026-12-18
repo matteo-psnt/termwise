@@ -1,9 +1,20 @@
 package provider
 
-import "fmt"
+import (
+	"context"
+	"fmt"
 
-// Factory constructs an AgentClient for a provider from a resolved Config.
-type Factory func(Config) (AgentClient, error)
+	"charm.land/fantasy"
+)
+
+// CallOptions are the per-request settings a provider derives from the model
+// and the configured reasoning effort.
+type CallOptions struct {
+	ProviderOptions fantasy.ProviderOptions
+	MaxOutputTokens int64
+	// MaxRetries overrides fantasy's retry count (3) when set.
+	MaxRetries *int
+}
 
 // Info is a registered built-in provider. Carries display metadata plus the
 // factory used to construct a client.
@@ -15,8 +26,21 @@ type Info struct {
 	// its only user-facing config knob is a base URL. UI flows skip the
 	// auth-method picker and prompt for a URL directly. True for self-hosted
 	// endpoints like Ollama.
-	NoAuth  bool
-	Factory Factory
+	NoAuth bool
+	// LoginOnly reports that credentials come from `tw login <name>`, not
+	// an API key, so key-based setup flows leave the provider out.
+	LoginOnly bool
+
+	// NewModel builds the fantasy language model the agent runs on.
+	NewModel func(Config) (fantasy.LanguageModel, error)
+	// ListModels asks the provider which model IDs it serves.
+	ListModels func(context.Context, Config) ([]Model, error)
+	// Options returns the request settings for a model at an effort level
+	// ("" means reasoning off).
+	Options func(modelID, effort string) CallOptions
+	// MarkCache returns a copy of msgs with a prompt-cache breakpoint on the
+	// last message. Nil for providers that cache without being asked.
+	MarkCache func(msgs []fantasy.Message) []fantasy.Message
 }
 
 var (
@@ -24,15 +48,15 @@ var (
 	order    []string
 )
 
-// Register adds a built-in provider. Intended to be called from package init().
+// Register adds a built-in provider. Called from the builtin package.
 // Panics on duplicate registration — that's a programming error, not a runtime
 // condition.
 func Register(info Info) {
 	if info.Name == "" {
 		panic("provider.Register: Name is required")
 	}
-	if info.Factory == nil {
-		panic("provider.Register: Factory is required for " + info.Name)
+	if info.NewModel == nil || info.ListModels == nil {
+		panic("provider.Register: NewModel and ListModels are required for " + info.Name)
 	}
 	if _, exists := registry[info.Name]; exists {
 		panic("provider.Register: duplicate registration for " + info.Name)
@@ -70,11 +94,38 @@ func Names() []string {
 	return out
 }
 
-// NewClient constructs a client for the named provider via its registered factory.
-func NewClient(name string, cfg Config) (AgentClient, error) {
+// NewModel builds the fantasy language model for the named provider.
+func NewModel(name string, cfg Config) (fantasy.LanguageModel, error) {
 	info, ok := Lookup(name)
-	if !ok {
+	if !ok || info.NewModel == nil {
 		return nil, fmt.Errorf("unknown provider %q — registered: %v", name, Names())
 	}
-	return info.Factory(cfg)
+	return info.NewModel(cfg)
+}
+
+// ListModels asks the named provider which models it serves.
+func ListModels(ctx context.Context, name string, cfg Config) ([]Model, error) {
+	info, ok := Lookup(name)
+	if !ok || info.ListModels == nil {
+		return nil, fmt.Errorf("unknown provider %q — registered: %v", name, Names())
+	}
+	return info.ListModels(ctx, cfg)
+}
+
+// Options returns the request settings for a model on the named provider.
+func Options(name, modelID, effort string) CallOptions {
+	info, ok := Lookup(name)
+	if !ok || info.Options == nil {
+		return CallOptions{}
+	}
+	return info.Options(modelID, effort)
+}
+
+// MarkCache applies the named provider's prompt-cache breakpoint, if it has one.
+func MarkCache(name string, msgs []fantasy.Message) []fantasy.Message {
+	info, ok := Lookup(name)
+	if !ok || info.MarkCache == nil {
+		return msgs
+	}
+	return info.MarkCache(msgs)
 }

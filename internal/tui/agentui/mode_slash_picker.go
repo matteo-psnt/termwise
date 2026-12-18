@@ -11,30 +11,32 @@ func (slashPickerMode) handleKey(m Model, msg tea.KeyPressMsg) (tea.Model, tea.C
 		m.state = stateIdle
 		return m, nil
 	}
-	prevCursor := m.slashPicker.cursor
-	originalValue := m.slashPicker.current
-	updated, choice, submitted, cancelled := m.slashPicker.Update(msg)
+	before := m.slashPicker.focused()
+	updated, res := m.slashPicker.Update(msg)
 	m.slashPicker = &updated
 	cmd := findSlashCommand(updated.cmd)
-	if cancelled {
+	switch {
+	case res.cancelled:
 		m.slashPicker = nil
 		m.state = stateIdle
 		if cmd != nil && cmd.Preview != nil {
-			m = cmd.Preview(m, originalValue)
+			m = cmd.Preview(m, updated.current)
 			m.refreshViewport()
 		}
 		return m, nil
-	}
-	if submitted {
+	case res.submitted, res.session:
 		m.slashPicker = nil
 		m.state = stateIdle
 		if cmd == nil {
 			return m, nil
 		}
-		return cmd.Run(m, []string{choice})
+		if res.session && cmd.Session != nil {
+			return cmd.Session(m, res.value)
+		}
+		return cmd.Run(m, []string{res.value})
 	}
-	if updated.cursor != prevCursor && cmd != nil && cmd.Preview != nil && len(updated.options) > 0 {
-		m = cmd.Preview(m, updated.options[updated.cursor].Value)
+	if after := updated.focused(); after != before && after != "" && cmd != nil && cmd.Preview != nil {
+		m = cmd.Preview(m, after)
 		m.refreshViewport()
 	}
 	return m, nil

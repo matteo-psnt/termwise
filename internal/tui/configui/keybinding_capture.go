@@ -1,11 +1,10 @@
 package configui
 
 import (
-	"strings"
-
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/matteo-psnt/termwise/internal/keybinding"
+	"github.com/matteo-psnt/termwise/internal/tui/look"
 )
 
 type keybindingModel struct {
@@ -59,16 +58,17 @@ func (m keybindingModel) Update(msg tea.Msg) (keybindingModel, tea.Cmd) {
 }
 
 func (m keybindingModel) View() string {
-	var b strings.Builder
-	b.WriteString("Shell keybinding:\n\n")
+	s := m.styles.look
+	p := look.Panel{Title: "Shell keybinding"}
 	if m.confirming {
-		b.WriteString("Captured: " + m.styles.Selected.Render(keybinding.Label(m.captured)) + "\n\n")
-		b.WriteString(m.styles.Hint.Render(`takes effect in new terminals, or run: eval "$(termwise init zsh)"`))
-		b.WriteString("\n\n" + m.styles.Dim.Render("enter confirm   any key retry   esc cancel"))
+		p.Body = []string{
+			s.Bold.Render(keybinding.Label(m.captured)),
+			s.Faint.Render(`Takes effect in new terminals, or run: eval "$(termwise init zsh)"`),
+		}
+		p.Hints = []string{"enter", "save", "any other key", "try again"}
 	} else {
-		b.WriteString("Current: " + m.styles.Normal.Render(keybinding.Label(m.current)) + "\n\n")
-		b.WriteString("Press a key combination...\n")
-		b.WriteString("\n" + m.styles.Dim.Render("esc cancel"))
+		p.Sub = "Now " + keybinding.Label(m.current)
+		p.Body = []string{s.Accent.Render("Press a key…")}
 	}
-	return b.String()
+	return s.Panel(p, panelWidth)
 }

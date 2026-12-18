@@ -21,7 +21,7 @@ func (askPickerMode) handleKey(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cmd
 	if submitted {
 		m.appendThreadEntries(UserEntry{Content: result})
 		m.refreshViewport()
-		return m.resumePendingToolLoop(m.pending.result(result, false))
+		return m.answerAsk(result)
 	}
 	return m, nil
 }

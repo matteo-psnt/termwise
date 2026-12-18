@@ -1,9 +1,18 @@
-// Package builtin blank-imports every built-in provider so their init()
-// registrations run. Import this package once from main to make the registry
-// populated. The import order here also fixes the catalog display order.
+// Package builtin registers every built-in provider. Import it once from main
+// (and from tests that need the registry populated).
 package builtin
 
 import (
-	_ "github.com/matteo-psnt/termwise/internal/provider/anthropic"
-	_ "github.com/matteo-psnt/termwise/internal/provider/openaicompat"
+	"github.com/matteo-psnt/termwise/internal/provider/anthropic"
+	"github.com/matteo-psnt/termwise/internal/provider/chatgpt"
+	"github.com/matteo-psnt/termwise/internal/provider/openaicompat"
 )
+
+// Registration is explicit rather than left to each package's init(): Go
+// initialises packages in an order driven by their dependencies, and the
+// display order of providers must not change when a dependency does.
+func init() {
+	anthropic.Register()
+	openaicompat.Register()
+	chatgpt.Register()
+}

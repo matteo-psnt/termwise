@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/matteo-psnt/termwise/internal/models"
+	"github.com/matteo-psnt/termwise/internal/catalog"
 	"github.com/matteo-psnt/termwise/internal/theme"
 )
 
@@ -64,7 +64,7 @@ var Settings = []SettingDef{
 	themeSetting(),
 	keybindingSetting(),
 	boolSetting("llm_judge", "LLM judge",
-		"Have the model self-judge bash commands before showing them.", false,
+		"Have the model self-judge bash commands before showing them.", true,
 		func(cfg FileConfig) *bool { return cfg.Settings.LLMJudge },
 		func(cfg *FileConfig, v *bool) { cfg.Settings.LLMJudge = v },
 	),
@@ -89,11 +89,10 @@ var Settings = []SettingDef{
 func themeSetting() SettingDef {
 	get := func(cfg FileConfig) string { return cfg.Settings.Theme }
 	return SettingDef{
-		Key:         "theme",
-		Label:       "Theme",
-		Description: "UI color scheme.",
-		Kind:        KindTheme,
-		Get:         get,
+		Key:   "theme",
+		Label: "Theme",
+		Kind:  KindTheme,
+		Get:   get,
 		Resolve: func(cfg FileConfig) string {
 			return theme.Normalize(get(cfg)) // Normalize returns theme.DefaultName when empty
 		},
@@ -181,10 +180,11 @@ var EffortLevels = []string{"low", "medium", "high"}
 const DefaultEffort = "medium"
 
 // EffectiveEffort returns the effort to send for a model on a given provider:
-// the configured value, or DefaultEffort for thinking-capable models, or empty
-// for models without thinking support.
+// the configured value, or DefaultEffort for models that can think, or empty
+// for the rest. The provider turns it into an effort level or, for models
+// like Haiku 4.5 that take a token budget, a budget.
 func EffectiveEffort(provider, modelID, configured string) string {
-	if !models.SupportsThinking(provider, modelID) {
+	if md, ok := catalog.Lookup(provider, modelID); !ok || !md.CanThink() {
 		return ""
 	}
 	if configured != "" {

@@ -1,14 +1,15 @@
 package configui
 
 import (
-	"strings"
-
 	tea "charm.land/bubbletea/v2"
+
+	"github.com/matteo-psnt/termwise/internal/tui/look"
 )
 
 type enumPickerModel struct {
 	styles  configStyles
 	label   string
+	current string
 	options []string
 	cursor  int
 
@@ -28,6 +29,7 @@ func newEnumPicker(label, current string, options []string, styles configStyles)
 	return enumPickerModel{
 		styles:  styles,
 		label:   label,
+		current: current,
 		options: options,
 		cursor:  cursor,
 	}
@@ -40,7 +42,8 @@ func (m enumPickerModel) Update(msg tea.Msg) (enumPickerModel, tea.Cmd) {
 	if !ok {
 		return m, nil
 	}
-	switch key.String() {
+	n := len(m.options)
+	switch numberKey(key.String(), &m.cursor, n, 0, n) {
 	case "esc", "b":
 		m.cancelled = true
 		m.done = true
@@ -60,15 +63,10 @@ func (m enumPickerModel) Update(msg tea.Msg) (enumPickerModel, tea.Cmd) {
 }
 
 func (m enumPickerModel) View() string {
-	var b strings.Builder
-	b.WriteString(m.label + ":\n\n")
+	s := m.styles.look
+	items := make([]look.Item, len(m.options))
 	for i, opt := range m.options {
-		if i == m.cursor {
-			b.WriteString(m.styles.Selected.Render("▶ "+opt) + "\n")
-		} else {
-			b.WriteString("  " + opt + "\n")
-		}
+		items[i] = look.Item{Title: opt, Current: opt == m.current}
 	}
-	b.WriteString("\n" + m.styles.Dim.Render("↑/↓ navigate   enter select   esc cancel"))
-	return b.String()
+	return s.Panel(look.Panel{Title: m.label, Body: s.List(items, m.cursor, 0, len(items))}, panelWidth)
 }

@@ -52,12 +52,12 @@ func configChooserOptions(cfg config.FileConfig) []slashOption {
 // valuePickerOptions returns the option list shown in the value picker for
 // the given setting Kind. Returns nil for kinds that don't use a picker
 // (currently just KindKeybinding, which uses a capture sub-mode).
-func valuePickerOptions(def config.SettingDef) []slashOption {
+func valuePickerOptions(m Model, def config.SettingDef) []slashOption {
 	switch def.Kind {
 	case config.KindToggle:
 		return simpleOptions([]string{"On", "Off"})
 	case config.KindTheme:
-		return simpleOptions(theme.Names())
+		return themeOptions(m.renderer.look)
 	case config.KindEnum:
 		return simpleOptions(def.Options)
 	}
@@ -113,7 +113,7 @@ func (m Model) openConfigEditor() Model {
 			cfg = loaded
 		}
 	}
-	chooser := newSlashPicker("/config", "Settings", "Choose a setting to edit.", configChooserOptions(cfg), "")
+	chooser := newSlashPicker("/config", "Settings", "", configChooserOptions(cfg), "")
 	m.configEditor = &configEditor{
 		cfg:     cfg,
 		chooser: chooser,

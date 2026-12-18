@@ -74,3 +74,23 @@ func TestPickerOtherSubmits(t *testing.T) {
 		t.Errorf("result = %q", result)
 	}
 }
+
+func TestPickerDigitAnswersAndTypingStartsOwnAnswer(t *testing.T) {
+	p := newPicker("q", []string{"a", "b"}, false)
+	if _, res, sub, _ := p.Update(key('2', "2")); !sub || res != "b" {
+		t.Errorf("2 = %q submitted=%v, want b", res, sub)
+	}
+	p = typeInto(p, "zsh")
+	if !p.onOther() || p.otherText != "zsh" {
+		t.Errorf("typing: onOther=%v text=%q", p.onOther(), p.otherText)
+	}
+}
+
+func TestPickerSkipRowCancels(t *testing.T) {
+	p := newPicker("q", []string{"a"}, false)
+	p.cursor = p.totalItems() - 1
+	_, res, sub, cancelled := p.Update(key(tea.KeyEnter, ""))
+	if sub || !cancelled || res != skipAnswer {
+		t.Errorf("enter on Skip = %q sub=%v cancelled=%v", res, sub, cancelled)
+	}
+}

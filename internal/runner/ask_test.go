@@ -8,234 +8,176 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/matteo-psnt/termwise/internal/agent"
-	"github.com/matteo-psnt/termwise/internal/provider"
+	"charm.land/fantasy"
+
+	"github.com/matteo-psnt/termwise/internal/agent/agenttest"
 )
 
-type fakeAgentClient struct {
-	chatFn func(context.Context, provider.ChatRequest) (*provider.ChatResponse, error)
-}
-
-func (fakeAgentClient) Name() string { return "fake" }
-
-func (fakeAgentClient) ListModels(context.Context) ([]provider.Model, error) { return nil, nil }
-
-func (fakeAgentClient) Complete(context.Context, provider.CompleteRequest) (*provider.CompleteResponse, error) {
-	return nil, nil
-}
-
-func (f fakeAgentClient) Chat(ctx context.Context, req provider.ChatRequest) (*provider.ChatResponse, error) {
-	return f.chatFn(ctx, req)
-}
-
-func TestRunHeadlessAgentUsesHeadlessDefsAndCommand(t *testing.T) {
-	var toolNames []string
-	client := fakeAgentClient{
-		chatFn: func(_ context.Context, req provider.ChatRequest) (*provider.ChatResponse, error) {
-			toolNames = provider.ToolNames(req.Tools)
-			return &provider.ChatResponse{
-				ToolCalls: []provider.ToolCall{{
-					ID:   "1",
-					Name: "command",
-					Input: map[string]any{
-						"content": "git status",
-					},
-				}},
-			}, nil
-		},
-	}
-
-	output, err := testRunHeadlessAgent(context.Background(), client, false)
+func runTestAsk(t *testing.T, m *agenttest.Model, llmJudge bool) finalOutput {
+	t.Helper()
+	out, err := runAsk(context.Background(), runtimeContext{
+		model:        m,
+		providerName: "fake",
+		modelID:      "model",
+		llmJudge:     llmJudge,
+	}, "prompt")
 	if err != nil {
-		t.Fatalf("runHeadlessAgent: %v", err)
+		t.Fatalf("runAsk: %v", err)
 	}
-	if output.Type != "command" || output.Content != "git status" {
-		t.Fatalf("unexpected output: %#v", output)
+	return out
+}
+
+func toolNames(call fantasy.Call) []string {
+	var out []string
+	for _, tool := range call.Tools {
+		out = append(out, tool.GetName())
 	}
-	if got, want := strings.Join(toolNames, ","), "read,bash,grep,glob,command"; got != want {
+	return out
+}
+
+// lastToolResult returns the text of the last tool result the model was sent,
+// and whether it was an error.
+func lastToolResult(t *testing.T, call fantasy.Call) (string, bool) {
+	t.Helper()
+	last := call.Prompt[len(call.Prompt)-1]
+	for _, p := range last.Content {
+		tr, ok := fantasy.AsMessagePart[fantasy.ToolResultPart](p)
+		if !ok {
+			continue
+		}
+		switch o := tr.Output.(type) {
+		case fantasy.ToolResultOutputContentText:
+			return o.Text, false
+		case fantasy.ToolResultOutputContentError:
+			return o.Error.Error(), true
+		}
+	}
+	t.Fatalf("last message has no tool result: %#v", last)
+	return "", false
+}
+
+func TestAskUsesHeadlessToolsAndProposesCommand(t *testing.T) {
+	m := agenttest.New(agenttest.Step{ToolCalls: []agenttest.ToolCall{{ID: "1", Name: "command", Input: `{"content":"git status"}`}}})
+
+	out := runTestAsk(t, m, false)
+
+	if !out.Command || out.Content != "git status" {
+		t.Fatalf("unexpected output: %#v", out)
+	}
+	if got, want := strings.Join(toolNames(m.Calls()[0]), ","), "read,bash,grep,glob,command"; got != want {
 		t.Fatalf("expected headless tools %q, got %q", want, got)
 	}
 }
 
-func TestRunHeadlessAgentFallsBackToBareText(t *testing.T) {
-	client := fakeAgentClient{
-		chatFn: func(_ context.Context, req provider.ChatRequest) (*provider.ChatResponse, error) {
-			if len(req.Tools) != 5 {
-				t.Fatalf("expected 5 headless tools, got %d", len(req.Tools))
-			}
-			return &provider.ChatResponse{Content: "answer"}, nil
-		},
-	}
-
-	output, err := testRunHeadlessAgent(context.Background(), client, false)
-	if err != nil {
-		t.Fatalf("runHeadlessAgent: %v", err)
-	}
-	if output.Type != "text" || output.Content != "answer" {
-		t.Fatalf("unexpected output: %#v", output)
+func TestAskFallsBackToBareText(t *testing.T) {
+	out := runTestAsk(t, agenttest.New(agenttest.Step{Text: "answer"}), false)
+	if out.Command || out.Content != "answer" {
+		t.Fatalf("unexpected output: %#v", out)
 	}
 }
 
-func TestRunHeadlessAgentApprovalFailureFeedsBackToModel(t *testing.T) {
-	tmpDir := t.TempDir()
-	cmd := "mkdir -p " + filepath.Join(tmpDir, "nested")
-	calls := 0
-
-	client := fakeAgentClient{
-		chatFn: func(_ context.Context, req provider.ChatRequest) (*provider.ChatResponse, error) {
-			calls++
-			switch calls {
-			case 1:
-				return &provider.ChatResponse{
-					ToolCalls: []provider.ToolCall{{
-						ID:   "bash-1",
-						Name: "bash",
-						Input: map[string]any{
-							"command": cmd,
-						},
-					}},
-				}, nil
-			case 2:
-				last := req.Messages[len(req.Messages)-1]
-				if len(last.ToolResults) != 1 {
-					t.Fatalf("expected one tool result, got %#v", last.ToolResults)
-				}
-				if !last.ToolResults[0].IsError {
-					t.Fatalf("expected failed tool result, got %#v", last.ToolResults[0])
-				}
-				if !strings.Contains(last.ToolResults[0].Content, "llm_judge is disabled") {
-					t.Fatalf("unexpected tool result: %#v", last.ToolResults[0])
-				}
-				return &provider.ChatResponse{Content: "used a safer path"}, nil
-			default:
-				t.Fatalf("unexpected chat call %d", calls)
-				return nil, nil
-			}
-		},
-	}
-
-	output, err := testRunHeadlessAgent(context.Background(), client, false)
-	if err != nil {
-		t.Fatalf("runHeadlessAgent: %v", err)
-	}
-	if output.Type != "text" || output.Content != "used a safer path" {
-		t.Fatalf("unexpected output: %#v", output)
+func TestAskEmptyReplyIsAnError(t *testing.T) {
+	_, err := runAsk(context.Background(), runtimeContext{model: agenttest.New(agenttest.Step{Text: "  "})}, "prompt")
+	if err == nil || !strings.Contains(err.Error(), "no final response") {
+		t.Fatalf("err = %v", err)
 	}
 }
 
-func TestRunHeadlessAgentJudgeSafeExecutesCommand(t *testing.T) {
-	tmpDir := t.TempDir()
-	outFile := filepath.Join(tmpDir, "out.txt")
-	cmd := "printf ok > " + outFile
-	normalCalls := 0
+func TestAskJudgeDisabledFeedsBackToModel(t *testing.T) {
+	cmd := "mkdir -p " + filepath.Join(t.TempDir(), "nested")
+	m := agenttest.New(
+		agenttest.Step{ToolCalls: []agenttest.ToolCall{{ID: "bash-1", Name: "bash", Input: mustJSON(t, map[string]string{"command": cmd})}}},
+		agenttest.Step{Text: "used a safer path"},
+	)
 
-	client := fakeAgentClient{
-		chatFn: func(_ context.Context, req provider.ChatRequest) (*provider.ChatResponse, error) {
-			if strings.Contains(req.System, "safety classifier") {
-				return &provider.ChatResponse{Content: "safe"}, nil
-			}
+	out := runTestAsk(t, m, false)
 
-			normalCalls++
-			switch normalCalls {
-			case 1:
-				return &provider.ChatResponse{
-					ToolCalls: []provider.ToolCall{{
-						ID:   "bash-1",
-						Name: "bash",
-						Input: map[string]any{
-							"command": cmd,
-						},
-					}},
-				}, nil
-			case 2:
-				last := req.Messages[len(req.Messages)-1]
-				if len(last.ToolResults) != 1 || last.ToolResults[0].IsError {
-					t.Fatalf("expected successful bash result, got %#v", last.ToolResults)
-				}
-				var result struct {
-					ExitCode int `json:"exit_code"`
-				}
-				if err := json.Unmarshal([]byte(last.ToolResults[0].Content), &result); err != nil {
-					t.Fatalf("unmarshal bash result: %v", err)
-				}
-				if result.ExitCode != 0 {
-					t.Fatalf("expected exit code 0, got %d", result.ExitCode)
-				}
-				return &provider.ChatResponse{Content: "done"}, nil
-			default:
-				t.Fatalf("unexpected normal chat call %d", normalCalls)
-				return nil, nil
-			}
-		},
+	if out.Content != "used a safer path" {
+		t.Fatalf("unexpected output: %#v", out)
 	}
-
-	output, err := testRunHeadlessAgent(context.Background(), client, true)
-	if err != nil {
-		t.Fatalf("runHeadlessAgent: %v", err)
-	}
-	if output.Content != "done" {
-		t.Fatalf("unexpected output: %#v", output)
-	}
-	data, err := os.ReadFile(outFile)
-	if err != nil {
-		t.Fatalf("read output file: %v", err)
-	}
-	if string(data) != "ok" {
-		t.Fatalf("expected file contents %q, got %q", "ok", string(data))
+	text, isErr := lastToolResult(t, m.Calls()[1])
+	if !isErr || !strings.Contains(text, "llm_judge is disabled") {
+		t.Fatalf("tool result = %q (error=%v)", text, isErr)
 	}
 }
 
-func TestRunHeadlessAgentJudgeUnsafeReturnsToolError(t *testing.T) {
+func TestAskJudgeSafeExecutesCommand(t *testing.T) {
+	// A relative path: the allowlist clears writes under the temp directory,
+	// and this test needs the judge to be asked.
+	dir := t.TempDir()
+	t.Chdir(dir)
+	outFile := filepath.Join(dir, "out.txt")
 	cmd := "printf ok > out.txt"
-	normalCalls := 0
+	m := agenttest.New(
+		agenttest.Step{ToolCalls: []agenttest.ToolCall{{ID: "bash-1", Name: "bash", Input: mustJSON(t, map[string]string{"command": cmd})}}},
+		agenttest.Step{Text: "safe"}, // the judge
+		agenttest.Step{Text: "done"},
+	)
 
-	client := fakeAgentClient{
-		chatFn: func(_ context.Context, req provider.ChatRequest) (*provider.ChatResponse, error) {
-			if strings.Contains(req.System, "safety classifier") {
-				return &provider.ChatResponse{Content: "unsafe"}, nil
-			}
+	out := runTestAsk(t, m, true)
 
-			normalCalls++
-			switch normalCalls {
-			case 1:
-				return &provider.ChatResponse{
-					ToolCalls: []provider.ToolCall{{
-						ID:   "bash-1",
-						Name: "bash",
-						Input: map[string]any{
-							"command": cmd,
-						},
-					}},
-				}, nil
-			case 2:
-				last := req.Messages[len(req.Messages)-1]
-				if len(last.ToolResults) != 1 || !last.ToolResults[0].IsError {
-					t.Fatalf("expected failed tool result, got %#v", last.ToolResults)
-				}
-				if !strings.Contains(last.ToolResults[0].Content, "not auto-approved") {
-					t.Fatalf("unexpected tool result: %#v", last.ToolResults[0])
-				}
-				return &provider.ChatResponse{Content: "blocked"}, nil
-			default:
-				t.Fatalf("unexpected normal chat call %d", normalCalls)
-				return nil, nil
-			}
-		},
+	if out.Content != "done" {
+		t.Fatalf("unexpected output: %#v", out)
 	}
-
-	output, err := testRunHeadlessAgent(context.Background(), client, true)
-	if err != nil {
-		t.Fatalf("runHeadlessAgent: %v", err)
+	calls := m.Calls()
+	if !strings.Contains(systemText(calls[1]), "safety classifier") {
+		t.Fatalf("second call was not the judge: %q", systemText(calls[1]))
 	}
-	if output.Content != "blocked" {
-		t.Fatalf("unexpected output: %#v", output)
+	text, isErr := lastToolResult(t, calls[2])
+	if isErr {
+		t.Fatalf("bash failed: %q", text)
+	}
+	var result struct {
+		ExitCode int `json:"exit_code"`
+	}
+	if err := json.Unmarshal([]byte(text), &result); err != nil || result.ExitCode != 0 {
+		t.Fatalf("bash result %q: %v", text, err)
+	}
+	if data, err := os.ReadFile(outFile); err != nil || string(data) != "ok" {
+		t.Fatalf("file = %q, %v", data, err)
 	}
 }
 
-func testRunHeadlessAgent(ctx context.Context, client provider.AgentClient, llmJudge bool) (agent.FinalResponse, error) {
-	return agent.RunHeadless(ctx, newAskHeadlessConfig(runtimeContext{
-		client:   client,
-		modelID:  "model",
-		llmJudge: llmJudge,
-	}, "prompt"))
+func TestAskJudgeUnsafeReturnsToolError(t *testing.T) {
+	m := agenttest.New(
+		agenttest.Step{ToolCalls: []agenttest.ToolCall{{ID: "bash-1", Name: "bash", Input: `{"command":"printf ok > out.txt"}`}}},
+		agenttest.Step{Text: "unsafe"},
+		agenttest.Step{Text: "blocked"},
+	)
+
+	out := runTestAsk(t, m, true)
+
+	if out.Content != "blocked" {
+		t.Fatalf("unexpected output: %#v", out)
+	}
+	text, isErr := lastToolResult(t, m.Calls()[2])
+	if !isErr || !strings.Contains(text, "not auto-approved") {
+		t.Fatalf("tool result = %q (error=%v)", text, isErr)
+	}
+	if _, err := os.Stat("out.txt"); err == nil {
+		t.Fatal("unsafe command ran")
+	}
+}
+
+func systemText(call fantasy.Call) string {
+	for _, m := range call.Prompt {
+		if m.Role != fantasy.MessageRoleSystem {
+			continue
+		}
+		for _, p := range m.Content {
+			if tp, ok := fantasy.AsMessagePart[fantasy.TextPart](p); ok {
+				return tp.Text
+			}
+		}
+	}
+	return ""
+}
+
+func mustJSON(t *testing.T, v any) string {
+	t.Helper()
+	b, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
 }

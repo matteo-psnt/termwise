@@ -1,15 +1,17 @@
 package main
 
 import (
+	"charm.land/fantasy"
+
 	"fmt"
 	"os"
 	"strings"
 
 	"github.com/spf13/cobra"
 
+	"github.com/matteo-psnt/termwise/internal/catalog"
 	"github.com/matteo-psnt/termwise/internal/cliname"
 	"github.com/matteo-psnt/termwise/internal/config"
-	"github.com/matteo-psnt/termwise/internal/provider"
 	_ "github.com/matteo-psnt/termwise/internal/provider/builtin"
 	"github.com/matteo-psnt/termwise/internal/tui/agentui"
 )
@@ -72,6 +74,12 @@ func main() {
 	root.AddCommand(explainCmd)
 	root.AddCommand(initCmd)
 	root.AddCommand(configCmd)
+	root.AddCommand(loginCmd)
+	root.AddCommand(logoutCmd)
+
+	// Model metadata refreshes from catwalk in the background when the cache is
+	// over a day old; nothing waits on it.
+	catalog.RefreshInBackground()
 
 	if err := root.Execute(); err != nil {
 		fmt.Fprintf(os.Stderr, "%s: %s\n", cliname.Name(), err)
@@ -84,7 +92,7 @@ func openTUI(sessionID string, forceResume bool) error {
 	if err != nil {
 		return err
 	}
-	return agentui.Open(rt.providerName, rt.client, rt.modelID, rt.cfgPath, sessionID, forceResume)
+	return agentui.Open(rt.providerName, rt.model, rt.modelID, rt.cfgPath, sessionID, forceResume)
 }
 
 func openTUIWithPrompt(initialPrompt string, sessionID string, forceResume bool) error {
@@ -92,13 +100,13 @@ func openTUIWithPrompt(initialPrompt string, sessionID string, forceResume bool)
 	if err != nil {
 		return err
 	}
-	return agentui.OpenWithPrompt(rt.providerName, rt.client, rt.modelID, rt.cfgPath, initialPrompt, sessionID, forceResume)
+	return agentui.OpenWithPrompt(rt.providerName, rt.model, rt.modelID, rt.cfgPath, initialPrompt, sessionID, forceResume)
 }
 
 type tuiRuntime struct {
 	cfgPath      string
 	providerName string
-	client       provider.AgentClient
+	model        fantasy.LanguageModel
 	modelID      string
 }
 
@@ -113,14 +121,14 @@ func resolveTUIRuntime() (tuiRuntime, error) {
 	if err != nil {
 		return tuiRuntime{}, err
 	}
-	client, err := config.NewClientFromResolved(rc)
+	model, err := config.NewModelFromResolved(rc)
 	if err != nil {
 		return tuiRuntime{}, err
 	}
 	return tuiRuntime{
 		cfgPath:      cfgPath,
 		providerName: rc.ProviderName,
-		client:       client,
+		model:        model,
 		modelID:      rc.Model,
 	}, nil
 }
@@ -142,7 +150,7 @@ func runShellWidget(sessionID string, forceResume bool, args []string) error {
 	if err != nil {
 		return err
 	}
-	result, err := agentui.OpenShellWidget(rt.providerName, rt.client, rt.modelID, rt.cfgPath, sessionID, forceResume)
+	result, err := agentui.OpenShellWidget(rt.providerName, rt.model, rt.modelID, rt.cfgPath, sessionID, forceResume)
 	if err != nil {
 		return err
 	}

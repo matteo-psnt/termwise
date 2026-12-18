@@ -62,9 +62,18 @@ func (m Model) renderedView() string {
 			bottom = m.renderSlashDropdown(matches, cursor)
 		}
 	}
+	// The viewport's height depends on the state (see viewportDims); size a
+	// copy for this frame rather than tracking every state change.
+	vp := m.vp
+	if _, h := m.viewportDims(); vp.Height() != h {
+		vp.SetHeight(h)
+		if !m.userScrolled {
+			vp.GotoBottom()
+		}
+	}
 	return lipgloss.JoinVertical(lipgloss.Left,
 		m.renderHeader(m.width),
-		m.vp.View(),
+		vp.View(),
 		inputSection,
 		bottom,
 	)
@@ -93,40 +102,6 @@ func (m Model) renderInputRow(vpW int) string {
 		return ""
 	}
 	return md.renderInputRow(m, vpW)
-}
-
-// renderCommandBlock renders a titled rounded-border box for bash approval
-// and command proposals:
-//
-//	╭─ label ────────────────────────────────────────────────╮
-//	│  content                                               │
-//	│    continued when it does not fit                      │
-//	╰────────────────────────────────────────────────────────╯
-//
-// Content may contain newlines and may be wider than the box; both are wrapped
-// to the inner width. Proposed commands are routinely long pipelines, and an
-// unwrapped one used to push the right border off the end of the box.
-func (m Model) renderCommandBlock(label, content string, w int) string {
-	const pad = 2 // spaces between the border and the content
-
-	style := m.renderer.styles.CommandBox
-	inner := max(w-2, 1)
-	body := max(inner-pad, 1)
-
-	labelPart := "─ " + label + " "
-	fillCount := max(inner-lipgloss.Width(labelPart), 1)
-	top := "╭" + labelPart + strings.Repeat("─", fillCount) + "╮"
-
-	lines := []string{top}
-	for _, raw := range strings.Split(content, "\n") {
-		for _, seg := range wrapToWidth(raw, body) {
-			gap := max(inner-lipgloss.Width(seg)-pad, 0)
-			lines = append(lines, "│"+strings.Repeat(" ", pad)+seg+strings.Repeat(" ", gap)+"│")
-		}
-	}
-	lines = append(lines, "╰"+strings.Repeat("─", inner)+"╯")
-
-	return style.Render(strings.Join(lines, "\n"))
 }
 
 // wrapToWidth breaks a single line into segments no wider than width, breaking
@@ -206,8 +181,11 @@ func (m Model) renderHelpOverlay() string {
 // renderStatusLine renders a one-line status bar below the input separator:
 //
 //	termwise · Sonnet 4.6 [med] · 1,243 tok                  Esc again to clear
+//
+// The token count is the conversation's size as the provider last counted
+// it, which is what fills the context window.
 func (m Model) renderStatusLine() string {
-	tokens := formatTokens(m.inputTokens + m.outputTokens)
+	tokens := formatTokens(m.contextTokens)
 	modelPart := m.modelShortName()
 	if eff := m.effectiveEffort(); eff != "" {
 		modelPart += " [" + effortLabel(eff) + "]"
@@ -218,6 +196,10 @@ func (m Model) renderStatusLine() string {
 	leftStr := hints.Render(" "+m.workDir) +
 		sep + m.renderer.styles.StatusModel.Render(modelPart) +
 		sep + hints.Render(tokens+" tok ")
+	if m.providerName == "chatgpt" {
+		// OpenAI asks apps to say when requests draw on the user's plan.
+		leftStr += sep + hints.Render("Using ChatGPT plan ")
+	}
 
 	var rightStr string
 	if !m.copyToastUntil.IsZero() && time.Now().Before(m.copyToastUntil) {

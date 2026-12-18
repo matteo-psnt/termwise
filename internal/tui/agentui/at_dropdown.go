@@ -155,7 +155,9 @@ func (m Model) handleAtDropdownKey(msg tea.KeyPressMsg, matches []slashMatch) (M
 		if matches[m.atSel.cursor].Completion == " " {
 			return m, false
 		}
-		return m.acceptCompletion(matches, &m.atSel), true
+		m.acceptCompletion(matches, &m.atSel)
+		return m, true
 	}
-	return m.handleCompletionNav(msg, matches, &m.atSel)
+	handled := m.handleCompletionNav(msg, matches, &m.atSel)
+	return m, handled
 }

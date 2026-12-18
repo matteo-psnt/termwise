@@ -11,12 +11,12 @@ const popupHeight = 30
 // viewport's bottom separator and the status line's top separator.
 func (m Model) inputRowHeight() int {
 	switch m.state {
-	case stateApproval, stateCommandProposal:
+	case stateApproval, stateCommandProposal, stateCommandProposalEdit:
 		// The command block wraps to the viewport width and approval adds a
 		// reason line, so both are variable height — measure rather than assume.
 		if md := modeFor(m.state); md != nil {
-			vpW, _ := m.viewportDims()
-			return strings.Count(md.renderInputRow(m, vpW), "\n") + 1
+			// The width alone: viewportDims measures this row to fit the height.
+			return strings.Count(md.renderInputRow(m, max(m.width, 10)), "\n") + 1
 		}
 		return 4
 	case stateAskPicker:
@@ -34,6 +34,9 @@ func (m Model) inputRowHeight() int {
 	case stateIdle:
 		// The idle prompt is a textarea that grows with multi-line input.
 		return strings.Count(idleMode{}.renderInputRow(m, 0), "\n") + 1
+	case stateThinking, stateJudging:
+		// The status row, then the live input.
+		return strings.Count(idleMode{}.renderInputRow(m, 0), "\n") + 2
 	}
 	return 1
 }
@@ -44,13 +47,19 @@ func (m Model) inputRowHeight() int {
 // it's visible.
 func (m Model) totalViewHeight() int {
 	_, vpH := m.viewportDims()
+	return vpH + m.chromeHeight()
+}
+
+// chromeHeight is every row but the thread's: header, two separators, the
+// input area, and the status line or the dropdown in its place.
+func (m Model) chromeHeight() int {
 	bottomH := 1 // status line
 	if m.state == stateIdle {
 		if matches, _ := m.visibleDropdown(); len(matches) > 0 {
 			bottomH = min(len(matches), slashDropdownMaxRows)
 		}
 	}
-	return 3 + vpH + m.inputRowHeight() + bottomH
+	return 3 + m.inputRowHeight() + bottomH
 }
 
 // viewportDims calculates viewport dimensions from terminal size.
@@ -62,13 +71,25 @@ func (m Model) viewportDims() (width, height int) {
 		h = m.height
 	}
 	innerH := max(h-5, 3) // header(1) + sep(1) + input(1) + sep(1) + status(1)
+	// While a turn runs the input area holds the status row as well as the
+	// prompt, so the thread gives up a line rather than the header scrolling
+	// off the top.
+	if m.state == stateThinking || m.state == stateJudging {
+		innerH = max(innerH-1, 3)
+	}
+	// A panel in the input area (a picker, a proposal) takes rows from the
+	// thread, so the frame never outgrows the screen: an inline frame taller
+	// than the terminal is redrawn in full on every tick.
+	if m.height > 0 {
+		innerH = min(innerH, max(h-m.chromeHeight(), 0))
+	}
 	return innerW, innerH
 }
 
 // refreshViewport re-renders the thread, updates viewport content, and
 // re-indexes URL positions for click-to-open handling.
 func (m *Model) refreshViewport() {
-	content := m.renderer.RenderThread(m.thread)
+	content := m.renderer.RenderThread(m.thread, m.renderCache)
 	if content == "" {
 		content = m.emptyStateHint()
 	}

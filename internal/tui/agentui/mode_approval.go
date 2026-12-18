@@ -2,36 +2,50 @@ package agentui
 
 import (
 	tea "charm.land/bubbletea/v2"
-	"charm.land/lipgloss/v2"
 
-	"github.com/matteo-psnt/termwise/internal/agent/tools"
 	"github.com/matteo-psnt/termwise/internal/allowlist"
+	"github.com/matteo-psnt/termwise/internal/tui/look"
 )
 
 // approvalMode is active when a bash command is awaiting user approval.
 type approvalMode struct{}
 
+var approvalActions = []look.Item{
+	{Title: "Run", Key: "y"},
+	{Title: "Skip", Key: "n"},
+}
+
 var approvalKeys = keymap{
-	{keys: []string{"enter", "1", "y"}, label: "↵", desc: "run command", run: Model.approvePendingBash},
-	{keys: []string{"esc", "2", "n"}, label: "esc", desc: "skip", run: Model.denyPendingBash},
+	{keys: []string{"y", "1"}, label: "y", desc: "run command", run: Model.approvePendingBash},
+	{keys: []string{"n", "esc", "2"}, label: "n", desc: "skip", run: Model.denyPendingBash},
 }
 
 func (approvalMode) handleKey(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+	switch msg.String() {
+	case "up", "left":
+		m.pending.choice = 0
+		return m, nil
+	case "down", "right":
+		m.pending.choice = 1
+		return m, nil
+	case "enter":
+		return approvalKeys[m.pending.choice].run(m)
+	}
 	newM, cmd, _ := approvalKeys.handle(m, msg)
 	return newM, cmd
 }
 
 func (approvalMode) renderInputRow(m Model, vpW int) string {
-	cmd := tools.BashCommand(m.pending.toolCall)
-
-	rows := []string{m.renderCommandBlock("run command?", cmd, vpW)}
+	s := m.renderer.look
+	cmd := m.pending.command
+	body := m.commandLines(cmd, look.Inner(vpW))
 	// Say why this one stopped, so approving is a judgement rather than a reflex.
 	if reason := allowlist.ApprovalReason(cmd); reason != "" {
-		rows = append(rows, m.renderer.styles.ActionHints.Render("   "+reason))
+		body = append(body, s.Prose(reason, vpW)...)
 	}
-	rows = append(rows, approvalKeys.hints(m))
-
-	return lipgloss.JoinVertical(lipgloss.Left, rows...)
+	body = append(body, "")
+	body = append(body, s.List(approvalActions, m.pending.choice, 0, len(approvalActions))...)
+	return s.Panel(look.Panel{Title: "Run this command?", Body: body}, vpW)
 }
 
 func (approvalMode) helpBindings(_ Model) []binding {

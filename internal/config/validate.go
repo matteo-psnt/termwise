@@ -74,9 +74,13 @@ func validateProviderConfig(name string, pc ProviderConfig) []string {
 	switch method {
 	case "env", "cmd", "keychain":
 		// valid
+	case "chatgpt":
+		if name != "chatgpt" {
+			errs = append(errs, fmt.Sprintf("auth \"chatgpt\" only works for [providers.chatgpt], not [providers.%s]", name))
+		}
 	default:
 		errs = append(errs, fmt.Sprintf(
-			"unknown auth %q in [providers.%s]\n  Valid methods: env, cmd, keychain",
+			"unknown auth %q in [providers.%s]\n  Valid methods: env, cmd, keychain, chatgpt",
 			method, name,
 		))
 	}

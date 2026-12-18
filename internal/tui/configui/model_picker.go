@@ -1,16 +1,19 @@
 package configui
 
 import (
+	"cmp"
 	"context"
 	"fmt"
-	"strings"
 	"time"
 
 	"charm.land/bubbles/v2/spinner"
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/charmbracelet/x/ansi"
+
 	"github.com/matteo-psnt/termwise/internal/config"
 	"github.com/matteo-psnt/termwise/internal/provider"
+	"github.com/matteo-psnt/termwise/internal/tui/look"
 )
 
 type modelPickerModel struct {
@@ -70,7 +73,9 @@ func (m modelPickerModel) Update(msg tea.Msg) (modelPickerModel, tea.Cmd) {
 		return m, nil
 
 	case tea.KeyMsg:
-		switch msg.String() {
+		n := len(m.models)
+		from, to := look.Window(m.cursor, n, listRows)
+		switch numberKey(msg.String(), &m.cursor, n, from, to) {
 		case "esc", "b":
 			m.cancelled = true
 			m.done = true
@@ -93,27 +98,30 @@ func (m modelPickerModel) Update(msg tea.Msg) (modelPickerModel, tea.Cmd) {
 }
 
 func (m modelPickerModel) View() string {
-	var b strings.Builder
-	b.WriteString("Model for " + m.styles.Title.Render(m.provider) + ":\n\n")
-
-	if m.loading && len(m.models) == 0 {
-		b.WriteString(m.styles.Spinner.Render(m.spin.View()) + " Fetching models...")
-		return b.String()
-	}
-	if m.err != "" {
-		b.WriteString(m.styles.Error.Render("Error: "+m.err) + "\n\n")
-		b.WriteString(m.styles.Dim.Render("esc back"))
-		return b.String()
-	}
-	for i, mod := range m.models {
-		if i == m.cursor {
-			b.WriteString(m.styles.Selected.Render("▶ "+mod.ID) + "\n")
-		} else {
-			b.WriteString("  " + mod.ID + "\n")
+	s := m.styles.look
+	p := look.Panel{Title: "Model", Sub: providerDisplay(m.provider)}
+	switch {
+	case m.loading && len(m.models) == 0:
+		p.Body = []string{s.State(look.Busy, "Fetching models…", m.spin.View())}
+	case m.err != "":
+		p.Body = []string{s.State(look.Failed, ansi.Wrap(m.err, look.Inner(panelWidth)-2, ""), "")}
+	default:
+		from, to := look.Window(m.cursor, len(m.models), listRows)
+		items := make([]look.Item, 0, to-from)
+		for _, mod := range m.models[from:to] {
+			items = append(items, look.Item{Title: cmp.Or(mod.DisplayName, mod.ID), Current: mod.ID == m.current})
 		}
+		p.Body = s.List(items, m.cursor-from, from, len(m.models))
 	}
-	b.WriteString("\n" + m.styles.Dim.Render("↑/↓ move   enter select   esc back"))
-	return b.String()
+	return s.Panel(p, panelWidth)
+}
+
+// providerDisplay is a provider's display name, or its id when unknown.
+func providerDisplay(name string) string {
+	if info, ok := provider.Lookup(name); ok && info.DisplayName != "" {
+		return info.DisplayName
+	}
+	return name
 }
 
 func (m modelPickerModel) fetchCmd() tea.Cmd {

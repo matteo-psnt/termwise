@@ -8,7 +8,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"github.com/matteo-psnt/termwise/internal/provider"
+	"github.com/matteo-psnt/termwise/internal/agent"
 )
 
 var (
@@ -48,6 +48,9 @@ Stay silent if the next step isn't obvious from what the user said.
 Format: 2-15 words, match the user's style. Or nothing.
 
 Reply with ONLY the suggestion, no quotes or explanation.`
+
+// suggestionMaxTokens caps the suggestion: it is at most fifteen words.
+const suggestionMaxTokens = 64
 
 type suggestionMsg struct {
 	generation uint64
@@ -90,26 +93,17 @@ func (m *Model) startSuggestion() tea.Cmd {
 	m.nextSuggestion++
 	m.activeSuggestion = m.nextSuggestion
 
-	req := provider.CompleteRequest{
-		Model:  m.modelID,
-		System: suggestionSystemPrompt,
-		Prompt: prompt,
-	}
 	generation := m.activeSuggestion
 	ctx := m.suggestionCtx
-	client := m.provider
+	model := m.model
 
 	return func() tea.Msg {
-		resp, err := client.Complete(ctx, req)
+		text, err := agent.Complete(ctx, model, suggestionSystemPrompt, prompt, suggestionMaxTokens)
 		if err != nil {
 			if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 				return suggestionMsg{generation: generation}
 			}
 			return suggestionMsg{generation: generation, err: err}
-		}
-		text := ""
-		if resp != nil {
-			text = strings.TrimSpace(resp.Content)
 		}
 		return suggestionMsg{generation: generation, text: text}
 	}
@@ -122,26 +116,13 @@ func (m Model) suggestionSuppressReason() string {
 	if m.state != stateIdle {
 		return "not_idle"
 	}
-	if len(m.messages) == 0 {
+	if len(m.thread) == 0 {
 		return "no_messages"
-	}
-	if countRoleMessages(m.messages, "assistant") == 0 {
-		return "no_assistant_turn"
 	}
 	if !hasSuggestionWorthyEntry(m.thread) {
 		return "no_visible_reply"
 	}
 	return ""
-}
-
-func countRoleMessages(messages []provider.Message, role string) int {
-	total := 0
-	for _, msg := range messages {
-		if msg.Role == role {
-			total++
-		}
-	}
-	return total
 }
 
 func hasSuggestionWorthyEntry(entries []ThreadEntry) bool {

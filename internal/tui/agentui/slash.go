@@ -1,16 +1,23 @@
 package agentui
 
 import (
+	"cmp"
+	"context"
 	"fmt"
+	"slices"
 	"sort"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/matteo-psnt/termwise/internal/cliname"
+	"github.com/matteo-psnt/termwise/internal/provider"
+	"github.com/matteo-psnt/termwise/internal/tui/look"
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/matteo-psnt/termwise/internal/catalog"
 	"github.com/matteo-psnt/termwise/internal/config"
-	"github.com/matteo-psnt/termwise/internal/models"
 	"github.com/matteo-psnt/termwise/internal/theme"
 )
 
@@ -29,6 +36,9 @@ type slashCommand struct {
 	// effect live, and again with the original value on cancel to revert.
 	// nil means the command has no live-preview behavior.
 	Preview func(m Model, value string) Model
+	// Session applies a picked value to this session only, without saving
+	// it. nil means the command's picker doesn't offer s.
+	Session func(m Model, value string) (tea.Model, tea.Cmd)
 }
 
 // slashCommands is the registry of built-in slash commands, in dropdown order.
@@ -43,6 +53,7 @@ func init() {
 			ArgOptions:  effortArgOptions,
 			Run:         runEffort,
 			Preview:     previewEffort,
+			Session:     sessionEffort,
 		},
 		{
 			Name:        "/model",
@@ -50,6 +61,7 @@ func init() {
 			ArgOptions:  modelArgOptions,
 			Run:         runModel,
 			Preview:     previewModel,
+			Session:     sessionModel,
 		},
 		{
 			Name:        "/theme",
@@ -150,6 +162,16 @@ func (m Model) dispatchSlashCommand(text string) (tea.Model, tea.Cmd) {
 
 func themeArgOptions(_ Model) []string { return theme.Names() }
 
+// themeOptions lists the themes with their colours as swatches.
+func themeOptions(s look.Styles) []slashOption {
+	all := theme.All()
+	out := make([]slashOption, 0, len(all))
+	for _, p := range all {
+		out = append(out, slashOption{Label: p.Label, Value: p.Name, Swatch: s.Swatches(p)})
+	}
+	return out
+}
+
 // runTheme opens the theme picker, or applies a named theme directly.
 //
 // Theme is the most visible setting there is, and it sits behind /config
@@ -157,8 +179,9 @@ func themeArgOptions(_ Model) []string { return theme.Names() }
 // through to the model as an ordinary prompt.
 func runTheme(m Model, args []string) (tea.Model, tea.Cmd) {
 	if len(args) == 0 {
-		return m.openSlashPicker("/theme", "Theme", "Color scheme for the interface.",
-			simpleOptions(themeArgOptions(m)), m.themeName)
+		p := newSlashPicker("/theme", "Theme", "", themeOptions(m.renderer.look), m.themeName)
+		p.filterable = true
+		return m.openSlashPicker(p)
 	}
 	name := theme.Normalize(args[0])
 	if !theme.IsValid(name) {
@@ -193,7 +216,7 @@ func effortArgOptions(_ Model) []string {
 }
 
 func runEffort(m Model, args []string) (tea.Model, tea.Cmd) {
-	if !models.SupportsThinking(m.providerName, m.modelID) {
+	if md, ok := catalog.Lookup(m.providerName, m.modelID); !ok || !md.CanThink() {
 		name := m.modelShortName()
 		m.appendThreadEntries(ErrorEntry{
 			Content: "Reasoning effort isn't supported by " + name + " — pick a thinking-capable model with /model.",
@@ -202,7 +225,10 @@ func runEffort(m Model, args []string) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	if len(args) == 0 {
-		return m.openSlashPicker("/effort", "Reasoning effort", "How much the model thinks before responding.", simpleOptions(effortArgOptions(m)), m.effort)
+		p := newSlashPicker("/effort", "Effort", m.modelShortName(), simpleOptions(effortArgOptions(m)), cmp.Or(m.effort, config.DefaultEffort))
+		p.slider = true
+		p.session = true
+		return m.openSlashPicker(p)
 	}
 	level := normalizeEffortInput(args[0])
 	if level == "" {
@@ -225,11 +251,19 @@ func runEffort(m Model, args []string) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
+// sessionEffort applies an effort level without saving it.
+func sessionEffort(m Model, value string) (tea.Model, tea.Cmd) {
+	m = previewEffort(m, value)
+	m.appendThreadEntries(SystemEntry{Content: "Effort set to " + value + " for this session."})
+	m.refreshViewport()
+	return m, nil
+}
+
 // previewEffort applies an effort level in memory only. Called by the picker
 // on cursor move, and again with the prior value on cancel to revert. An empty
 // or unrecognized value is treated as the default (stored as "").
 func previewEffort(m Model, value string) Model {
-	if !models.SupportsThinking(m.providerName, m.modelID) {
+	if md, ok := catalog.Lookup(m.providerName, m.modelID); !ok || !md.CanThink() {
 		return m
 	}
 	level := normalizeEffortInput(value)
@@ -291,19 +325,21 @@ func configuredModelOptions(m Model) []slashOption {
 
 	var out []slashOption
 	for _, p := range providerOrder {
-		pd, ok := models.Provider(p)
-		if !ok {
+		if live, ok := m.liveModels[p]; ok {
+			for _, md := range live {
+				out = append(out, slashOption{Label: cmp.Or(md.DisplayName, md.ID), Badge: providerDisplay(p), Value: modelOptionFor(p, md.ID)})
+			}
 			continue
 		}
-		for _, md := range pd.Models {
+		for _, md := range catalog.Models(p) {
 			label := md.Name
 			if label == "" {
 				label = md.ID
 			}
 			out = append(out, slashOption{
-				Label:  label,
-				Detail: p,
-				Value:  modelOptionFor(p, md.ID),
+				Label: label,
+				Badge: providerDisplay(p),
+				Value: modelOptionFor(p, md.ID),
 			})
 		}
 	}
@@ -330,7 +366,11 @@ func runModel(m Model, args []string) (tea.Model, tea.Cmd) {
 			m.refreshViewport()
 			return m, nil
 		}
-		return m.openSlashPicker("/model", "Active model", "Switch the model used for this session.", opts, modelOptionFor(m.providerName, m.modelID))
+		current := modelOptionFor(m.providerName, m.modelID)
+		p := newSlashPicker("/model", "Model", "", recentModelOptions(m, opts, current), current)
+		p.more = opts
+		p.session = true
+		return m.openSlashPicker(p)
 	}
 	providerName, modelID, ok := strings.Cut(args[0], "/")
 	if !ok || providerName == "" || modelID == "" {
@@ -338,7 +378,7 @@ func runModel(m Model, args []string) (tea.Model, tea.Cmd) {
 		m.refreshViewport()
 		return m, nil
 	}
-	if models.Find(providerName, modelID) == nil {
+	if _, ok := catalog.Lookup(providerName, modelID); !ok {
 		m.appendThreadEntries(ErrorEntry{Content: "Unknown model '" + args[0] + "'"})
 		m.refreshViewport()
 		return m, nil
@@ -349,8 +389,93 @@ func runModel(m Model, args []string) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	m.persistActiveModel()
+	m.recordRecentModel()
 	m.refreshViewport()
 	return m, nil
+}
+
+// sessionModel switches model for this session without saving it as the
+// default.
+func sessionModel(m Model, value string) (tea.Model, tea.Cmd) {
+	providerName, modelID, _ := strings.Cut(value, "/")
+	if err := m.applyModel(providerName, modelID); err != nil {
+		m.appendThreadEntries(ErrorEntry{Content: err.Error()})
+		m.refreshViewport()
+		return m, nil
+	}
+	m.recordRecentModel()
+	m.appendThreadEntries(SystemEntry{Content: "Using " + m.modelShortName() + " for this session."})
+	m.refreshViewport()
+	return m, nil
+}
+
+// recordRecentModel puts the active model at the front of the recently used
+// list that /model shows first.
+func (m Model) recordRecentModel() {
+	if m.cfgPath != "" {
+		_ = config.AddRecentModel(config.RecentModelsPath(m.cfgPath), modelOptionFor(m.providerName, m.modelID))
+	}
+}
+
+// recentModelOptions is /model's short list: the recently used models that
+// are still configured, with the current one first, each described by its
+// provider, context window and price.
+func recentModelOptions(m Model, all []slashOption, current string) []slashOption {
+	var keys []string
+	if m.cfgPath != "" {
+		keys = config.LoadRecentModels(config.RecentModelsPath(m.cfgPath))
+	}
+	if !slices.Contains(keys, current) {
+		keys = append([]string{current}, keys...)
+	}
+	var out []slashOption
+	for _, k := range keys {
+		i := slices.IndexFunc(all, func(o slashOption) bool { return o.Value == k })
+		if i < 0 {
+			continue
+		}
+		opt := all[i]
+		opt.Badge = ""
+		opt.Detail = modelDetail(k)
+		out = append(out, opt)
+	}
+	return out
+}
+
+// modelDetail describes a "provider/model" as "Provider · 200K context ·
+// $3/$15", leaving out what the catalog doesn't know.
+func modelDetail(key string) string {
+	p, id, _ := strings.Cut(key, "/")
+	parts := []string{providerDisplay(p)}
+	if md, ok := catalog.Lookup(p, id); ok {
+		if md.ContextWindow > 0 {
+			parts = append(parts, tokensLabel(md.ContextWindow)+" context")
+		}
+		if md.Pricing.Input > 0 || md.Pricing.Output > 0 {
+			parts = append(parts, "$"+priceLabel(md.Pricing.Input)+"/$"+priceLabel(md.Pricing.Output))
+		}
+	}
+	return strings.Join(parts, " · ")
+}
+
+func providerDisplay(name string) string {
+	if info, ok := provider.Lookup(name); ok && info.DisplayName != "" {
+		return info.DisplayName
+	}
+	return name
+}
+
+// tokensLabel renders a context window as "1M" or "200K".
+func tokensLabel(n int) string {
+	if n >= 1_000_000 {
+		return strings.TrimSuffix(strconv.FormatFloat(float64(n)/1_000_000, 'f', 1, 64), ".0") + "M"
+	}
+	return strconv.Itoa(n/1000) + "K"
+}
+
+// priceLabel renders dollars per million tokens: "3", "0.10".
+func priceLabel(v float64) string {
+	return strings.TrimSuffix(strconv.FormatFloat(v, 'f', 2, 64), ".00")
 }
 
 // previewModel updates the displayed provider+model in memory only. The actual
@@ -362,15 +487,15 @@ func previewModel(m Model, value string) Model {
 	if !ok || providerName == "" || modelID == "" {
 		return m
 	}
-	md := models.Find(providerName, modelID)
-	if md == nil {
+	md, ok := catalog.Lookup(providerName, modelID)
+	if !ok {
 		return m
 	}
 	m.providerName = providerName
 	m.modelID = modelID
 	m.contextWindow = 32_000
-	if md.Context > 0 {
-		m.contextWindow = md.Context
+	if md.ContextWindow > 0 {
+		m.contextWindow = md.ContextWindow
 	}
 	return m
 }
@@ -385,10 +510,9 @@ func runConfig(m Model, _ []string) (tea.Model, tea.Cmd) {
 
 func runClear(m Model, _ []string) (tea.Model, tea.Cmd) {
 	m.thread = nil
-	m.messages = nil
+	m.session.SetHistory(nil)
 	m.stdin = ""
-	m.inputTokens = 0
-	m.outputTokens = 0
+	m.contextTokens = 0
 	m.histIdx = -1
 	m.histDraft = ""
 	m.clearSuggestion()
@@ -421,4 +545,40 @@ func runHelp(m Model, _ []string) (tea.Model, tea.Cmd) {
 	m.appendThreadEntries(SystemEntry{Content: b.String()})
 	m.refreshViewport()
 	return m, nil
+}
+
+// liveModelsMsg carries a login-only provider's model list, which depends on
+// the signed-in account and so is not in the catalog.
+type liveModelsMsg struct {
+	provider string
+	models   []provider.Model
+}
+
+// fetchLiveModels asks each configured login-only provider (ChatGPT plan)
+// which models the account may use, for /model.
+func fetchLiveModels(cfgPath string) tea.Cmd {
+	if cfgPath == "" {
+		return nil
+	}
+	cfg, exists, err := config.LoadConfig(cfgPath)
+	if err != nil || !exists {
+		return nil
+	}
+	var cmds []tea.Cmd
+	for name, pc := range cfg.Providers {
+		info, ok := provider.Lookup(name)
+		if !ok || !info.LoginOnly {
+			continue
+		}
+		cmds = append(cmds, func() tea.Msg {
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			models, err := config.ListProviderModels(ctx, name, pc)
+			if err != nil || len(models) == 0 {
+				return nil
+			}
+			return liveModelsMsg{provider: name, models: models}
+		})
+	}
+	return tea.Batch(cmds...)
 }

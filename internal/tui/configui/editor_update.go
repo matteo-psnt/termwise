@@ -159,6 +159,11 @@ func (m editorModel) updateAddWizard(msg tea.Msg) (tea.Model, tea.Cmd) {
 	newModel, cmd := m.addWizard.Update(msg)
 	newWiz := newModel.(wizardModel)
 	m.addWizard = &newWiz
+	if newWiz.SignIn {
+		m.addWizard = nil
+		m.signIn = true
+		return m.saveAndQuit()
+	}
 	if newWiz.Result != nil {
 		for name, pc := range newWiz.Result.Providers {
 			config.SetProvider(&m.cfg, name, pc)

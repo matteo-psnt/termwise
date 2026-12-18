@@ -3,9 +3,9 @@ package configui
 import (
 	"sort"
 
+	"github.com/matteo-psnt/termwise/internal/catalog"
 	"github.com/matteo-psnt/termwise/internal/config"
 	"github.com/matteo-psnt/termwise/internal/keybinding"
-	"github.com/matteo-psnt/termwise/internal/models"
 	"github.com/matteo-psnt/termwise/internal/provider"
 	"github.com/matteo-psnt/termwise/internal/theme"
 )
@@ -35,31 +35,15 @@ type editorRow struct {
 	hint       string // keyboard hint shown when focused
 }
 
-// settingLabelWidth returns the column width to pad setting labels to,
-// computed from the longest registered setting label plus one space.
-func settingLabelWidth() int {
-	const minWidth = 13
-	w := minWidth
-	for _, s := range config.Settings {
-		if n := len(s.Label) + 1; n > w {
-			w = n
-		}
-	}
-	return w
-}
-
 // hintForKind returns the keyboard hint line for a setting row.
 func hintForKind(kind config.SettingKind) string {
 	switch kind {
 	case config.KindToggle:
-		return "enter toggle   ↑/↓ navigate   esc revert   q quit"
+		return "toggle"
 	case config.KindEnum, config.KindTheme:
-		return "enter pick   ↑/↓ navigate   esc revert   q quit"
-	case config.KindKeybinding:
-		return "enter edit   ↑/↓ navigate   esc revert   q quit"
-	default:
-		return "enter edit   ↑/↓ navigate   esc revert   q quit"
+		return "pick"
 	}
+	return "edit"
 }
 
 // displayEffort formats a provider's stored effort value for display.
@@ -128,27 +112,27 @@ func activateSetting(m editorModel, settingIdx int) editorModel {
 // ---------------------------------------------------------------------------
 
 func (m *editorModel) buildRows() {
-	const navTail = "   ↑/↓ navigate   esc revert   q quit"
 	m.rows = []editorRow{{kind: rowSectionHeader, label: "Providers"}}
 	for _, name := range m.sortedProviders() {
 		m.rows = append(m.rows,
-			editorRow{kind: rowProvHeader, provider: name, hint: "enter set active" + navTail},
-			editorRow{kind: rowProvModel, provider: name, hint: "enter pick model" + navTail},
+			editorRow{kind: rowProvHeader, provider: name, hint: "set active"},
+			editorRow{kind: rowProvModel, provider: name, hint: "pick model"},
 		)
-		if models.SupportsThinking(name, m.cfg.Providers[name].Model) {
+		if md, ok := catalog.Lookup(name, m.cfg.Providers[name].Model); ok && md.CanThink() {
 			m.rows = append(m.rows, editorRow{
 				kind:     rowProvEffort,
 				provider: name,
-				desc:     "Reasoning effort level used for this model.",
-				hint:     "enter pick   ↑/↓ navigate   esc revert   q quit",
+				hint:     "pick effort",
 			})
 		}
-		m.rows = append(m.rows,
-			editorRow{kind: rowProvAuth, provider: name, hint: "enter edit auth" + navTail},
-		)
+		if info, ok := provider.Lookup(name); !ok || !info.LoginOnly {
+			m.rows = append(m.rows,
+				editorRow{kind: rowProvAuth, provider: name, hint: "edit auth"},
+			)
+		}
 	}
-	if len(m.cfg.Providers) < len(config.ProviderInfos()) {
-		m.rows = append(m.rows, editorRow{kind: rowAddProvider, hint: "enter add provider" + navTail})
+	if m.canAddProvider() {
+		m.rows = append(m.rows, editorRow{kind: rowAddProvider, hint: "add provider"})
 	}
 	m.rows = append(m.rows, editorRow{kind: rowSectionHeader, label: "Settings"})
 	for i, s := range config.Settings {
@@ -228,4 +212,15 @@ func describeAuth(providerName string, pc config.ProviderConfig) string {
 	default:
 		return method
 	}
+}
+
+// canAddProvider reports whether the add-provider wizard has anything to
+// offer: a provider that is not configured and is not set up by `tw login`.
+func (m editorModel) canAddProvider() bool {
+	for _, p := range config.ProviderInfos() {
+		if _, configured := m.cfg.Providers[p.Name]; !configured && (!p.LoginOnly || p.Name == chatgptName) {
+			return true
+		}
+	}
+	return false
 }

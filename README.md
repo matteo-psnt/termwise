@@ -85,10 +85,20 @@ Then pick a provider:
 tw config
 ```
 
-First run walks you through provider, model and where the API key comes from —
-an environment variable, a command, or the system keychain. Anthropic, OpenAI,
-Groq, DeepSeek and Mistral are built in, plus **Ollama** if you'd rather nothing
-left the machine.
+First run walks you through provider, model and theme, and where the API key
+comes from — an environment variable, a command, or the system keychain.
+Anthropic, OpenAI, Groq, DeepSeek and OpenRouter are built in, plus **Ollama** if
+you'd rather nothing left the machine. Model lists come from the providers
+themselves, so new models show up without a termwise release.
+
+Or sign in in the browser instead of pasting a key:
+
+```bash
+tw login chatgpt      # use your ChatGPT plan instead of API billing
+tw login openrouter   # OpenRouter issues a key for you
+```
+
+Sign-ins are kept in the system keychain. `tw logout` signs out of ChatGPT.
 
 ---
 
@@ -157,6 +167,12 @@ Anything piped in becomes context for the question:
 `/theme` repaints the whole interface under you, so you pick by looking rather
 than by guessing. `/model`, `/effort` and `/config` work the same way.
 
+Themes: Terminal (the default, which uses your terminal's own colours),
+Catppuccin, Tokyo Night, Gruvbox, Rosé Pine, Solarized, One, Nord, Dracula,
+Kanagawa, Everforest, Nightfox and GitHub. Each picks its light or dark version
+from your terminal's background, and colours replies and code blocks as well as
+the interface.
+
 ![Theme picker](assets/theme.gif)
 
 ![Settings](assets/config.gif)
@@ -175,8 +191,8 @@ than by guessing. `/model`, `/effort` and `/config` work the same way.
   headless runs print to stdout and pipe like anything else.
 - **Minimal** — open the TUI when you want the context, use `tw ask` when you
   just want the answer.
-- **Local** — one binary, your own API keys, no account, and logs that never
-  leave `~/.config/termwise/`.
+- **Local** — one binary, your own API keys or ChatGPT plan, and logs that
+  never leave `~/.config/termwise/`.
 
 ## What it knows about your machine
 
@@ -208,9 +224,11 @@ Local only, under `~/.config/termwise/`:
 | File | Contents |
 |---|---|
 | `config.toml` | Provider, model, and settings |
+| `recent-models.json` | Models you've used, listed first in `/model` |
+| `catalog.json` | Cached model list |
 | `prompt-history.jsonl` | Prompts you've typed, for up-arrow recall |
 | `exchanges.jsonl` | Completed turns — prompt, response, tools used, model |
-| `sessions/` | Full conversations, for `--resume` |
+| `sessions-v2/` | Full conversations, for `--resume` |
 
 ## Building from source
 

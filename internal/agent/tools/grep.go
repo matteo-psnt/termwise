@@ -1,23 +1,14 @@
 package tools
 
 import (
-	"bytes"
 	"context"
-	"errors"
 	"fmt"
 	"os"
-	"os/exec"
-	"path/filepath"
-	"sort"
 	"strconv"
 	"strings"
 
 	"github.com/matteo-psnt/termwise/internal/provider"
 )
-
-// vcsExcludeGlobs are directories ripgrep skips by default to keep results free
-// of version-control noise. Applied to grep and glob.
-var vcsExcludeGlobs = []string{".git", ".svn", ".hg", ".bzr", ".jj", ".sl"}
 
 const (
 	defaultGrepHeadLimit = 250
@@ -26,22 +17,13 @@ const (
 
 func init() {
 	stepFns[GrepDef.Name] = func(_ provider.ToolCall) Step {
-		return Step{Kind: StepExecutor, Execute: ExecuteGrep}
+		return Step{Kind: StepExecutor, Execute: executor(grep)}
 	}
 	detailFns[GrepDef.Name] = grepDetail
 }
 
 func grepDetail(tc provider.ToolCall) string {
-	return patternInPath(GrepPattern(tc), GrepPath(tc))
-}
-
-// patternInPath formats a "<pattern> in <path>" detail line, dropping the
-// suffix when path is empty. Shared by grep and glob.
-func patternInPath(pattern, path string) string {
-	if path != "" {
-		return pattern + " in " + path
-	}
-	return pattern
+	return patternInPath(grepPattern(tc), grepPath(tc))
 }
 
 var GrepDef = provider.ToolDef{
@@ -55,7 +37,7 @@ Usage:
 - output_mode: "files_with_matches" (default) lists file paths, "content" shows matching lines, "count" shows match counts per file.
 - Pattern syntax is ripgrep (not POSIX grep) — literal braces need escaping (e.g. "interface\\{\\}" to match "interface{}").
 - Set multiline=true to let . match newlines and patterns span lines.
-- Respects .gitignore and skips .git/.svn/.hg by default.
+- Respects .gitignore and skips ` + strings.Join(vcsExcludeGlobs, "/") + ` by default.
 - Pagination: head_limit caps results (default 250), offset skips entries; head_limit=0 means unlimited.`,
 	InputSchema: map[string]any{
 		"type": "object",
@@ -118,39 +100,37 @@ Usage:
 	},
 }
 
-// GrepPattern returns the pattern argument for a grep tool call.
-func GrepPattern(tc provider.ToolCall) string {
-	p, _ := tc.Input["pattern"].(string)
-	return p
+// grepPattern returns the pattern argument for a grep tool call.
+func grepPattern(tc provider.ToolCall) string {
+	return stringInput(tc.Input, "pattern")
 }
 
-// GrepPath returns the path argument for a grep tool call (empty if unset).
-func GrepPath(tc provider.ToolCall) string {
-	p, _ := tc.Input["path"].(string)
-	return p
+// grepPath returns the path argument for a grep tool call (empty if unset).
+func grepPath(tc provider.ToolCall) string {
+	return stringInput(tc.Input, "path")
 }
 
-// ExecuteGrep runs the grep tool for a tool call and packages the result.
-func ExecuteGrep(ctx context.Context, tc provider.ToolCall) provider.ToolResult {
-	content, isErr := Grep(ctx, tc.Input)
-	return provider.ToolResult{ToolCallID: tc.ID, Content: content, IsError: isErr}
-}
-
-// Grep runs ripgrep with arguments derived from input and returns a formatted
+// grep runs ripgrep with arguments derived from input and returns a formatted
 // text result. Returns (content, isError).
-func Grep(ctx context.Context, input map[string]any) (string, bool) {
-	pattern, _ := input["pattern"].(string)
+func grep(ctx context.Context, input map[string]any) (string, bool) {
+	pattern := stringInput(input, "pattern")
 	if pattern == "" {
 		return "error: 'pattern' is required", true
 	}
 
 	cwd, _ := os.Getwd()
-	absPath, pathArg, ok := resolveSearchPath(input, cwd)
-	if !ok {
-		return fmt.Sprintf("error: path does not exist: %s", pathArg), true
+	pathArg := stringInput(input, "path")
+	absPath, _, err := resolveSearchPath(pathArg, cwd)
+	if err != nil {
+		if absPath == "" {
+			return fmt.Sprintf("error: %s", err), true
+		}
+		// The resolved path, not pathArg: pathArg is empty when it defaulted
+		// to the working directory.
+		return fmt.Sprintf("error: path does not exist: %s", absPath), true
 	}
 
-	outputMode, _ := input["output_mode"].(string)
+	outputMode := stringInput(input, "output_mode")
 	if outputMode == "" {
 		outputMode = "files_with_matches"
 	}
@@ -179,36 +159,15 @@ func Grep(ctx context.Context, input map[string]any) (string, bool) {
 	case "files_with_matches":
 		return formatFilesWithMatches(lines, cwd, headLimit, offset), false
 	case "content":
-		return formatContent(lines, cwd, headLimit, offset), false
+		return formatContent(lines, cwd, headLimit, offset, grepShowLineNumbers(input)), false
 	case "count":
 		return formatCount(lines, cwd, headLimit, offset), false
 	}
 	return "", false
 }
 
-// resolveSearchPath returns the absolute search path and the raw user-supplied
-// path arg. ok=false when the path does not exist.
-func resolveSearchPath(input map[string]any, cwd string) (abs, raw string, ok bool) {
-	raw, _ = input["path"].(string)
-	searchPath := raw
-	if searchPath == "" {
-		searchPath = cwd
-	}
-	abs, err := filepath.Abs(searchPath)
-	if err != nil {
-		return "", raw, false
-	}
-	if _, err := os.Stat(abs); err != nil {
-		return "", raw, false
-	}
-	return abs, raw, true
-}
-
 func buildGrepArgs(input map[string]any, pattern, outputMode, absPath string) []string {
 	args := []string{"--hidden", "--max-columns", ripgrepMaxColumns}
-	for _, dir := range vcsExcludeGlobs {
-		args = append(args, "--glob", "!"+dir)
-	}
 	if b, _ := input["multiline"].(bool); b {
 		args = append(args, "-U", "--multiline-dotall")
 	}
@@ -219,11 +178,8 @@ func buildGrepArgs(input map[string]any, pattern, outputMode, absPath string) []
 	if t, _ := input["type"].(string); t != "" {
 		args = append(args, "--type", t)
 	}
-	if g, _ := input["glob"].(string); g != "" {
-		for _, p := range splitGlobPatterns(g) {
-			args = append(args, "--glob", p)
-		}
-	}
+	g, _ := input["glob"].(string)
+	args = append(args, globArgs(splitGlobPatterns(g))...)
 	// Use -e for dash-prefixed patterns to avoid rg flag parsing.
 	if strings.HasPrefix(pattern, "-") {
 		args = append(args, "-e", pattern)
@@ -241,13 +197,20 @@ func outputModeArgs(input map[string]any, outputMode string) []string {
 	case "files_with_matches":
 		return []string{"-l"}
 	case "count":
-		return []string{"-c"}
+		// rg drops the "path:" prefix when searching a single file, and a
+		// path can itself contain ':'. Force the name and end it with NUL.
+		return []string{"-c", "--with-filename", "--null"}
 	case "content":
-		args := []string{}
-		showLine := true
-		if v, ok := input["-n"].(bool); ok {
-			showLine = v
+		// Mark the end of the path with NUL so relativizeContentLines can find
+		// it: rg ends it with ':' on match lines and '-' on context lines, and
+		// either can appear inside a filename. -H keeps the path on output
+		// for a single-file search too.
+		args := []string{
+			"--with-filename",
+			"--field-match-separator", `\x00:`,
+			"--field-context-separator", `\x00-`,
 		}
+		showLine := grepShowLineNumbers(input)
 		if showLine {
 			args = append(args, "-n")
 		}
@@ -265,6 +228,15 @@ func outputModeArgs(input map[string]any, outputMode string) []string {
 	return nil
 }
 
+// grepShowLineNumbers reports whether content mode prints line numbers; the
+// -n argument defaults to true.
+func grepShowLineNumbers(input map[string]any) bool {
+	if v, ok := input["-n"].(bool); ok {
+		return v
+	}
+	return true
+}
+
 func formatFilesWithMatches(lines []string, cwd string, headLimit, offset int) string {
 	sortByMtimeDesc(lines)
 	paged, truncated := applyHeadLimit(lines, headLimit, offset)
@@ -279,9 +251,9 @@ func formatFilesWithMatches(lines []string, cwd string, headLimit, offset int) s
 	return head + "\n" + strings.Join(rel, "\n")
 }
 
-func formatContent(lines []string, cwd string, headLimit, offset int) string {
+func formatContent(lines []string, cwd string, headLimit, offset int, showLine bool) string {
 	paged, truncated := applyHeadLimit(lines, headLimit, offset)
-	rel := relativizeContentLines(paged, cwd)
+	rel := relativizeContentLines(paged, cwd, showLine)
 	body := strings.Join(rel, "\n")
 	if body == "" {
 		body = "No matches found"
@@ -298,17 +270,18 @@ func formatCount(lines []string, cwd string, headLimit, offset int) string {
 	totalMatches := 0
 	relLines := make([]string, 0, len(paged))
 	for _, line := range paged {
-		idx := strings.LastIndex(line, ":")
-		if idx <= 0 {
+		// Lines are "path\x00count"; see outputModeArgs.
+		path, count, ok := strings.Cut(line, "\x00")
+		if !ok {
 			continue
 		}
-		n, err := strconv.Atoi(line[idx+1:])
+		n, err := strconv.Atoi(count)
 		if err != nil {
 			continue
 		}
 		totalFiles++
 		totalMatches += n
-		relLines = append(relLines, relativizePath(line[:idx], cwd)+line[idx:])
+		relLines = append(relLines, relativizePath(path, cwd)+":"+count)
 	}
 	body := strings.Join(relLines, "\n")
 	if body == "" {
@@ -321,167 +294,4 @@ func formatCount(lines []string, cwd string, headLimit, offset int) string {
 		summary += " with pagination = " + info
 	}
 	return body + summary
-}
-
-// runRipgrep executes `rg` with args and returns stdout lines.
-// Exit code 1 (no matches) is treated as success with no results.
-func runRipgrep(ctx context.Context, args []string) ([]string, error) {
-	cmd := exec.CommandContext(ctx, "rg", args...)
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
-	err := cmd.Run()
-	if err != nil {
-		if exitErr, ok := errors.AsType[*exec.ExitError](err); ok {
-			if exitErr.ExitCode() == 1 {
-				return nil, nil
-			}
-			msg := strings.TrimSpace(stderr.String())
-			if msg == "" {
-				msg = exitErr.Error()
-			}
-			return nil, fmt.Errorf("ripgrep failed: %s", msg)
-		}
-		if errors.Is(err, exec.ErrNotFound) {
-			return nil, fmt.Errorf("ripgrep (rg) not found on PATH — install it from https://github.com/BurntSushi/ripgrep")
-		}
-		return nil, err
-	}
-	out := strings.TrimRight(stdout.String(), "\n")
-	if out == "" {
-		return nil, nil
-	}
-	return strings.Split(out, "\n"), nil
-}
-
-func intInput(input map[string]any, key string) (int, bool) {
-	switch v := input[key].(type) {
-	case float64:
-		return int(v), true
-	case int:
-		return v, true
-	}
-	return 0, false
-}
-
-// splitGlobPatterns splits a user-supplied glob string on whitespace and commas
-// while preserving brace expansions like "*.{ts,tsx}".
-func splitGlobPatterns(s string) []string {
-	var out []string
-	for raw := range strings.FieldsSeq(s) {
-		if strings.ContainsAny(raw, "{}") {
-			out = append(out, raw)
-			continue
-		}
-		for p := range strings.SplitSeq(raw, ",") {
-			if p != "" {
-				out = append(out, p)
-			}
-		}
-	}
-	return out
-}
-
-// applyHeadLimit returns at most limit items starting at offset.
-// limit=0 means unlimited. The second return reports whether truncation occurred.
-func applyHeadLimit(items []string, limit, offset int) ([]string, bool) {
-	if offset > 0 {
-		if offset >= len(items) {
-			return nil, false
-		}
-		items = items[offset:]
-	}
-	if limit == 0 {
-		return items, false
-	}
-	if len(items) <= limit {
-		return items, false
-	}
-	return items[:limit], true
-}
-
-func formatLimitInfo(limit int, truncated bool, offset int) string {
-	var parts []string
-	if truncated {
-		parts = append(parts, fmt.Sprintf("limit: %d", limit))
-	}
-	if offset > 0 {
-		parts = append(parts, fmt.Sprintf("offset: %d", offset))
-	}
-	return strings.Join(parts, ", ")
-}
-
-// sortByMtimeDesc sorts files in place by modification time (newest first),
-// falling back to lexicographic order on ties or stat failures.
-func sortByMtimeDesc(files []string) {
-	type entry struct {
-		path  string
-		mtime int64
-	}
-	entries := make([]entry, len(files))
-	for i, f := range files {
-		if st, err := os.Stat(f); err == nil {
-			entries[i] = entry{f, st.ModTime().UnixNano()}
-		} else {
-			entries[i] = entry{f, 0}
-		}
-	}
-	sort.SliceStable(entries, func(i, j int) bool {
-		if entries[i].mtime != entries[j].mtime {
-			return entries[i].mtime > entries[j].mtime
-		}
-		return entries[i].path < entries[j].path
-	})
-	for i, e := range entries {
-		files[i] = e.path
-	}
-}
-
-func relativizeAll(paths []string, cwd string) []string {
-	out := make([]string, len(paths))
-	for i, p := range paths {
-		out[i] = relativizePath(p, cwd)
-	}
-	return out
-}
-
-// relativizePath returns p relative to cwd when p is under cwd, otherwise p.
-func relativizePath(p, cwd string) string {
-	if cwd == "" {
-		return p
-	}
-	rel, err := filepath.Rel(cwd, p)
-	if err != nil || strings.HasPrefix(rel, "..") {
-		return p
-	}
-	return rel
-}
-
-// relativizeContentLines rewrites the path prefix on rg's "path:line:content"
-// and "path:content" output lines so users see paths relative to cwd.
-func relativizeContentLines(lines []string, cwd string) []string {
-	out := make([]string, len(lines))
-	for i, line := range lines {
-		idx := strings.IndexByte(line, ':')
-		if idx <= 0 {
-			out[i] = line
-			continue
-		}
-		out[i] = relativizePath(line[:idx], cwd) + line[idx:]
-	}
-	return out
-}
-
-func pluralFiles(n int) string {
-	if n == 1 {
-		return "file"
-	}
-	return "files"
-}
-
-func pluralOccurrences(n int) string {
-	if n == 1 {
-		return "occurrence"
-	}
-	return "occurrences"
 }

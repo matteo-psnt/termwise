@@ -3,6 +3,7 @@ package agentui
 import (
 	"context"
 	"fmt"
+	"maps"
 	"math"
 	"os"
 	"path/filepath"
@@ -15,10 +16,13 @@ import (
 	"charm.land/bubbles/v2/textarea"
 	tea "charm.land/bubbletea/v2"
 
+	"charm.land/fantasy"
+
+	"github.com/matteo-psnt/termwise/internal/agent"
+	"github.com/matteo-psnt/termwise/internal/catalog"
 	"github.com/matteo-psnt/termwise/internal/config"
 	"github.com/matteo-psnt/termwise/internal/history"
 	"github.com/matteo-psnt/termwise/internal/keybinding"
-	"github.com/matteo-psnt/termwise/internal/models"
 	"github.com/matteo-psnt/termwise/internal/provider"
 	"github.com/matteo-psnt/termwise/internal/theme"
 )
@@ -53,6 +57,7 @@ type Model struct {
 
 	state        tuiState
 	pending      pendingToolState
+	proposal     proposalState
 	histSearch   histSearchState
 	slashPicker  *slashPicker
 	configEditor *configEditor
@@ -71,7 +76,7 @@ type initialPromptMsg struct {
 type modelConfig struct {
 	// Session
 	providerName string
-	provider     provider.AgentClient
+	model        fantasy.LanguageModel
 	modelID      string
 	mode         sessionMode
 	system       string
@@ -121,15 +126,15 @@ func newModel(cfg modelConfig) Model {
 	sp.Spinner = spinner.Dot
 
 	contextWindow := 32_000
-	if md := models.Find(cfg.providerName, cfg.modelID); md != nil && md.Context > 0 {
-		contextWindow = md.Context
+	if md, ok := catalog.Lookup(cfg.providerName, cfg.modelID); ok && md.ContextWindow > 0 {
+		contextWindow = md.ContextWindow
 	}
 
 	ctx, cancel := newGenerationContext()
 	suggestionCtx, suggestionCancel := context.WithCancel(context.Background())
 
 	sh := shell{
-		provider:         cfg.provider,
+		model:            cfg.model,
 		providerName:     cfg.providerName,
 		modelID:          cfg.modelID,
 		mode:             cfg.mode,
@@ -148,6 +153,9 @@ func newModel(cfg modelConfig) Model {
 		suggestionCtx:    suggestionCtx,
 		suggestionCancel: suggestionCancel,
 		renderer:         newRenderer(cfg.hasDarkBg, theme.Get(cfg.themeName), 0),
+		renderCache:      &renderCache{},
+		streamIdx:        -1,
+		thinkIdx:         -1,
 		hasDarkBg:        cfg.hasDarkBg,
 		themeName:        cfg.themeName,
 		closeKey:         cfg.closeKey,
@@ -167,8 +175,9 @@ func newModel(cfg modelConfig) Model {
 	}
 	sh.input.SetStyles(inputStyles(cfg.hasDarkBg, sh.renderer.styles.Suggestion))
 
+	sh.session = agent.NewSession(agent.SessionConfig{})
 	if cfg.initialSession != nil && len(cfg.initialSession.Messages) > 0 {
-		sh.messages = cfg.initialSession.Messages
+		sh.session.SetHistory(cfg.initialSession.Messages)
 		sh.thread = deserializeThread(cfg.initialSession.Thread)
 	} else if cfg.stdin != "" {
 		sh.thread = append(sh.thread, UserEntry{
@@ -181,7 +190,7 @@ func newModel(cfg modelConfig) Model {
 
 // Init implements tea.Model.
 func (m Model) Init() tea.Cmd {
-	cmds := []tea.Cmd{m.spin.Tick}
+	cmds := []tea.Cmd{m.spin.Tick, fetchLiveModels(m.cfgPath)}
 	if prompt := strings.TrimSpace(m.initialPrompt); prompt != "" {
 		cmds = append(cmds, func() tea.Msg { return initialPromptMsg{prompt: prompt} })
 	}
@@ -205,6 +214,13 @@ func (m Model) updateInner(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.handleSpinnerTick(msg)
 	case generationMsg:
 		return m.handleGenerationMsg(msg)
+	case liveModelsMsg:
+		live := make(map[string][]provider.Model, len(m.liveModels)+1)
+		maps.Copy(live, m.liveModels)
+		live[msg.provider] = msg.models
+		m.liveModels = live
+		return m, nil
+
 	case suggestionMsg:
 		return m.handleSuggestionMsg(msg)
 	case initialPromptMsg:
@@ -246,21 +262,48 @@ func (m Model) clampAnchor() Model {
 func (m Model) quit() (tea.Model, tea.Cmd) {
 	m.suggestionCancel()
 	m.cancel()
+	m.waitForRun()
 	m.saveSession()
 	m.quitting = true
 	return m, tea.Quit
 }
 
+// quitWait bounds how long quitting waits for a cancelled run to unwind.
+const quitWait = time.Second
+
+// waitForRun drains a cancelled run's events until its channel closes, so the
+// history it leaves (the interrupted note included) is what gets saved.
+func (m *Model) waitForRun() {
+	if m.events == nil {
+		return
+	}
+	deadline := time.After(quitWait)
+	for {
+		select {
+		case _, ok := <-m.events:
+			if !ok {
+				return
+			}
+		case <-deadline:
+			return
+		}
+	}
+}
+
 // saveSession persists the current conversation to disk if a session ID is set.
 func (m *Model) saveSession() {
-	if m.sessionStore == nil || m.sessionID == "" || len(m.messages) == 0 {
+	if m.sessionStore == nil || m.sessionID == "" {
+		return
+	}
+	msgs := m.session.History()
+	if len(msgs) == 0 {
 		return
 	}
 	s := history.Session{
 		ID:           m.sessionID,
 		ProviderName: m.providerName,
 		ModelID:      m.modelID,
-		Messages:     m.messages,
+		Messages:     msgs,
 		Thread:       serializeThread(m.thread),
 	}
 	m.sessionStore.Save(s) //nolint:errcheck // Session persistence is best-effort during UI updates.
@@ -352,23 +395,23 @@ func (m *Model) applyModel(providerName, modelID string) error {
 	if err != nil {
 		return fmt.Errorf("resolving auth for %q: %w", providerName, err)
 	}
-	client, err := config.NewClientFromResolved(config.ResolvedConfig{
+	model, err := config.NewModelFromResolved(config.ResolvedConfig{
 		ProviderName: providerName,
 		Model:        modelID,
 		APIKey:       auth.APIKey,
 		BaseURL:      auth.BaseURL,
 	})
 	if err != nil {
-		return fmt.Errorf("building client: %w", err)
+		return fmt.Errorf("building model: %w", err)
 	}
 
-	m.provider = client
+	m.model = model
 	m.providerName = providerName
 	m.modelID = modelID
 	m.effort = pc.Effort
 	m.contextWindow = 32_000
-	if md := models.Find(providerName, modelID); md != nil && md.Context > 0 {
-		m.contextWindow = md.Context
+	if md, ok := catalog.Lookup(providerName, modelID); ok && md.ContextWindow > 0 {
+		m.contextWindow = md.ContextWindow
 	}
 	return nil
 }
@@ -438,12 +481,6 @@ func (m Model) submitCurrentInput() (tea.Model, tea.Cmd) {
 	return m.submitMessage(text)
 }
 
-func (m Model) denyPendingBash() (tea.Model, tea.Cmd) {
-	m.appendThreadEntries(ToolResultEntry{Content: "User denied this command.", IsError: true})
-	m.refreshViewport()
-	return m.resumePendingToolLoop(m.pending.result("User denied this command.", true))
-}
-
 func (m Model) dismissCommandProposal() (tea.Model, tea.Cmd) {
 	m.clearShellCommand()
 	m.state = stateIdle
@@ -478,8 +515,8 @@ func workDirBasename() string {
 }
 
 func (m Model) modelShortName() string {
-	md := models.Find(m.providerName, m.modelID)
-	if md == nil {
+	md, ok := catalog.Lookup(m.providerName, m.modelID)
+	if !ok {
 		return m.modelID
 	}
 	return strings.TrimPrefix(md.Name, "Claude ")

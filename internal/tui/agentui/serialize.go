@@ -17,6 +17,8 @@ func serializeEntry(e ThreadEntry) history.SerializedEntry {
 		return history.SerializedEntry{Type: history.EntryTypeUser, Content: v.Content}
 	case AssistantEntry:
 		return history.SerializedEntry{Type: history.EntryTypeAssistant, Content: v.Content}
+	case ThinkingEntry:
+		return history.SerializedEntry{Type: history.EntryTypeThinking, Content: v.Content}
 	case ToolCallEntry:
 		return history.SerializedEntry{Type: history.EntryTypeToolCall, Name: v.Name, Detail: v.Detail}
 	case ToolResultEntry:
@@ -47,6 +49,8 @@ func deserializeEntry(e history.SerializedEntry) ThreadEntry {
 		return UserEntry{Content: e.Content}
 	case history.EntryTypeAssistant:
 		return AssistantEntry{Content: e.Content}
+	case history.EntryTypeThinking:
+		return ThinkingEntry{Content: e.Content}
 	case history.EntryTypeToolCall:
 		return ToolCallEntry{Name: e.Name, Detail: e.Detail}
 	case history.EntryTypeToolResult:

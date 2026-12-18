@@ -58,39 +58,43 @@ func (c *completionState) navigate(msg tea.KeyPressMsg, n int) bool {
 //
 // Callers deal with Enter before delegating here — it is the one key that means
 // different things in the two dropdowns — so this never sees it.
-func (m Model) handleCompletionNav(msg tea.KeyPressMsg, matches []slashMatch, sel *completionState) (Model, bool) {
+//
+// sel points into m, so m is changed in place: a value receiver would return
+// a copy taken before sel moved, losing every highlight change.
+func (m *Model) handleCompletionNav(msg tea.KeyPressMsg, matches []slashMatch, sel *completionState) bool {
 	sel.clamp(len(matches))
 	if sel.navigate(msg, len(matches)) {
-		return m, true
+		return true
 	}
 	switch msg.Code {
 	case tea.KeyTab:
-		return m.acceptCompletion(matches, sel), true
+		m.acceptCompletion(matches, sel)
+		return true
 	case tea.KeyEscape:
 		sel.closed = true
-		return m, true
+		return true
 	}
 	// Only consume Right at end-of-line so cursor movement still works mid-text.
 	if msg.String() == "right" && m.inputCursorAtEnd() {
-		return m.acceptCompletion(matches, sel), true
+		m.acceptCompletion(matches, sel)
+		return true
 	}
-	return m, false
+	return false
 }
 
 // acceptCompletion appends the highlighted row's completion suffix to the input
-// and returns the cursor to the top.
-func (m Model) acceptCompletion(matches []slashMatch, sel *completionState) Model {
+// and returns the cursor to the top. sel points into m.
+func (m *Model) acceptCompletion(matches []slashMatch, sel *completionState) {
 	if sel.cursor < 0 || sel.cursor >= len(matches) {
-		return m
+		return
 	}
 	completion := matches[sel.cursor].Completion
 	if completion == "" {
-		return m
+		return
 	}
 	m.input.SetValue(m.input.Value() + completion)
 	m.input.CursorEnd()
 	sel.cursor = 0
-	return m
 }
 
 // visibleDropdown returns the rows and highlight index for whichever completion

@@ -137,7 +137,7 @@ func atModel(t *testing.T, value, cwd string, suggestion string) Model {
 	suggestionCtx, suggestionCancel := context.WithCancel(context.Background())
 	t.Cleanup(suggestionCancel)
 
-	return Model{
+	return withSession(t, Model{
 		shell: shell{
 			input:            ta,
 			cwd:              cwd,
@@ -151,7 +151,7 @@ func atModel(t *testing.T, value, cwd string, suggestion string) Model {
 			vp:               viewport.New(viewport.WithWidth(80), viewport.WithHeight(10)),
 		},
 		state: stateIdle,
-	}
+	})
 }
 
 // With a path fragment typed there is usually a pending ghost suggestion too.
@@ -180,8 +180,8 @@ func TestEnterAcceptsPathWithoutSubmitting(t *testing.T) {
 	if got.state != stateIdle {
 		t.Fatalf("Enter left state %v, want stateIdle — it must not submit", got.state)
 	}
-	if len(got.messages) != 0 {
-		t.Fatalf("Enter submitted %d message(s); want none", len(got.messages))
+	if got.turnPrompt != "" {
+		t.Fatalf("Enter submitted %q; want nothing", got.turnPrompt)
 	}
 }
 
@@ -203,11 +203,11 @@ func TestEnterSubmitsWhenPathIsAlreadyComplete(t *testing.T) {
 	gotModel, _ := idleMode{}.handleKey(m, tea.KeyPressMsg{Code: tea.KeyEnter})
 	got := gotModel.(Model)
 
-	if len(got.messages) != 1 {
-		t.Fatalf("Enter produced %d message(s), want 1 — it should submit", len(got.messages))
+	if got.state != stateThinking {
+		t.Fatalf("Enter left state %v — it should submit", got.state)
 	}
-	if got.messages[0].Content != "explain @main.go" {
-		t.Fatalf("submitted %q, want the untouched prompt", got.messages[0].Content)
+	if got.turnPrompt != "explain @main.go" {
+		t.Fatalf("submitted %q, want the untouched prompt", got.turnPrompt)
 	}
 }
 
@@ -222,8 +222,8 @@ func TestTabStillCompletesAnAlreadyCompletePath(t *testing.T) {
 	if v := got.input.Value(); v != "explain @main.go " {
 		t.Fatalf("Tab gave %q, want a trailing space", v)
 	}
-	if len(got.messages) != 0 {
-		t.Fatalf("Tab submitted %d message(s); want none", len(got.messages))
+	if got.turnPrompt != "" {
+		t.Fatalf("Tab submitted %q; want nothing", got.turnPrompt)
 	}
 }
 

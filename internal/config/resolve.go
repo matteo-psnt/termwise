@@ -1,6 +1,8 @@
 package config
 
 import (
+	"charm.land/fantasy"
+
 	"context"
 	"errors"
 	"fmt"
@@ -12,7 +14,7 @@ import (
 
 	"github.com/zalando/go-keyring"
 
-	"github.com/matteo-psnt/termwise/internal/models"
+	"github.com/matteo-psnt/termwise/internal/catalog"
 	"github.com/matteo-psnt/termwise/internal/provider"
 )
 
@@ -107,7 +109,7 @@ func ZeroConfigDefaults() (FileConfig, bool) {
 				info.Name: {
 					Auth:   "env",
 					EnvVar: info.DefaultEnvVar,
-					Model:  models.DefaultModel(info.Name),
+					Model:  catalog.DefaultModel(info.Name),
 				},
 			},
 		}, true
@@ -115,10 +117,9 @@ func ZeroConfigDefaults() (FileConfig, bool) {
 	return FileConfig{}, false
 }
 
-// NewClientFromResolved constructs a provider client from a ResolvedConfig.
-// Auth credentials must already be resolved in rc.
-func NewClientFromResolved(rc ResolvedConfig) (provider.AgentClient, error) {
-	return provider.NewClient(rc.ProviderName, provider.Config{
+// NewModelFromResolved builds the fantasy language model for a resolved config.
+func NewModelFromResolved(rc ResolvedConfig) (fantasy.LanguageModel, error) {
+	return provider.NewModel(rc.ProviderName, provider.Config{
 		APIKey:  rc.APIKey,
 		Model:   rc.Model,
 		BaseURL: rc.BaseURL,
@@ -181,6 +182,11 @@ func resolveKey(name string, pc ProviderConfig) (string, error) {
 		}
 		return key, nil
 
+	case "chatgpt":
+		// Sign in with ChatGPT: the provider fetches and refreshes its own
+		// token for each request (tw login chatgpt).
+		return "", nil
+
 	case "keychain":
 		if pc.KeychainEntry == "" {
 			return "", fmt.Errorf("auth is \"keychain\" but keychain_entry is not set in [providers.%s]", name)
@@ -193,7 +199,7 @@ func resolveKey(name string, pc ProviderConfig) (string, error) {
 
 	default:
 		return "", fmt.Errorf(
-			"unknown auth %q in [providers.%s]\n  Valid methods: env, cmd, keychain",
+			"unknown auth %q in [providers.%s]\n  Valid methods: env, cmd, keychain, chatgpt",
 			method, name,
 		)
 	}
@@ -218,11 +224,11 @@ func ListProviderModels(ctx context.Context, name string, pc ProviderConfig) ([]
 	}
 	desc := modelCacheDescriptorFor(name, auth)
 	return defaultProviderModelsCache.getOrFetch(ctx, desc, func(ctx context.Context) ([]provider.Model, error) {
-		client, err := newProviderClientWithAuth(name, pc, auth)
-		if err != nil {
-			return nil, err
-		}
-		return client.ListModels(ctx)
+		return provider.ListModels(ctx, name, provider.Config{
+			APIKey:  auth.APIKey,
+			Model:   pc.Model,
+			BaseURL: auth.BaseURL,
+		})
 	})
 }
 
@@ -237,12 +243,4 @@ func CheckProviderConnectivity(ctx context.Context, name string, pc ProviderConf
 		return fmt.Errorf("no models returned by %s", name)
 	}
 	return nil
-}
-
-func newProviderClientWithAuth(name string, pc ProviderConfig, auth ResolvedAuth) (provider.AgentClient, error) {
-	return provider.NewClient(name, provider.Config{
-		APIKey:  auth.APIKey,
-		Model:   pc.Model,
-		BaseURL: auth.BaseURL,
-	})
 }
