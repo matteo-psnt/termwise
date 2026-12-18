@@ -98,7 +98,7 @@ tw login chatgpt      # use your ChatGPT plan instead of API billing
 tw login openrouter   # OpenRouter issues a key for you
 ```
 
-Tokens go in the macOS Keychain. `tw logout` signs out of ChatGPT.
+Sign-ins are kept in the system keychain. `tw logout` signs out of ChatGPT.
 
 ---
 
@@ -228,7 +228,7 @@ Local only, under `~/.config/termwise/`:
 | `catalog.json` | Cached model list |
 | `prompt-history.jsonl` | Prompts you've typed, for up-arrow recall |
 | `exchanges.jsonl` | Completed turns — prompt, response, tools used, model |
-| `sessions/` | Full conversations, for `--resume` |
+| `sessions-v2/` | Full conversations, for `--resume` |
 
 ## Building from source
 
