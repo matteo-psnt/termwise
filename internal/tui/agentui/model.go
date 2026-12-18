@@ -214,6 +214,12 @@ func (m Model) updateInner(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		return m.handleWindowSize(msg)
+	case resizeSettledMsg:
+		return m.handleResizeSettled(msg)
+	case probeReadyMsg:
+		return m.handleProbeReady(msg)
+	case tea.CursorPositionMsg:
+		return m.handleCursorPosition(msg)
 	case spinner.TickMsg:
 		return m.handleSpinnerTick(msg)
 	case generationMsg:
