@@ -41,4 +41,4 @@ jobs:
           # Pinned, and a v2 line: the action's "latest" resolves to a v1
           # build of golangci-lint that cannot read a version:"2" config, and
           # refuses a go.mod targeting a newer Go than it was built with.
-          version: v2.13.2
+          version: v2.15.0

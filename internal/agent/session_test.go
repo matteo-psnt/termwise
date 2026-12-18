@@ -317,9 +317,11 @@ func TestDropOldToolOutput(t *testing.T) {
 // output must stay dropped there and in the stored history.
 func TestTrimmingSticksAcrossSteps(t *testing.T) {
 	m := agenttest.New(
-		agenttest.Step{ToolCalls: []agenttest.ToolCall{{ID: "c1", Name: "glob", Input: `{"pattern":"*.go"}`}}, Usage: fantasy.Usage{InputTokens: 100}},
-		agenttest.Step{ToolCalls: []agenttest.ToolCall{{ID: "c2", Name: "glob", Input: `{"pattern":"*.md"}`}}, Usage: fantasy.Usage{InputTokens: 900}},
-		agenttest.Step{ToolCalls: []agenttest.ToolCall{{ID: "c3", Name: "glob", Input: `{"pattern":"*.txt"}`}}, Usage: fantasy.Usage{InputTokens: 300}},
+		// read, not glob: glob needs ripgrep, and without it the result is an
+		// error, which trimming leaves alone.
+		agenttest.Step{ToolCalls: []agenttest.ToolCall{{ID: "c1", Name: "read", Input: `{"path":"session.go","limit":20}`}}, Usage: fantasy.Usage{InputTokens: 100}},
+		agenttest.Step{ToolCalls: []agenttest.ToolCall{{ID: "c2", Name: "read", Input: `{"path":"session.go","limit":20}`}}, Usage: fantasy.Usage{InputTokens: 900}},
+		agenttest.Step{ToolCalls: []agenttest.ToolCall{{ID: "c3", Name: "read", Input: `{"path":"session.go","limit":20}`}}, Usage: fantasy.Usage{InputTokens: 300}},
 		agenttest.Step{Text: "done", Usage: fantasy.Usage{InputTokens: 300}},
 	)
 	s := newTestSession(m, tools.HeadlessDefs)
