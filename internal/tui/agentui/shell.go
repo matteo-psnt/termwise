@@ -60,6 +60,9 @@ type shell struct {
 	userScrolled bool
 	showHelp     bool
 	tuiTopRow    int
+	// resize follows a burst of resizes until the rows the terminal left
+	// behind are cleared.
+	resize resizeState
 
 	// In-flight generation
 	events <-chan agent.Event // the running turn's events; nil when idle

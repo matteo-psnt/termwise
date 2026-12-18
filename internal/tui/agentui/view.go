@@ -16,6 +16,11 @@ import (
 func (m Model) View() tea.View {
 	v := tea.NewView(m.render())
 	v.MouseMode = tea.MouseModeCellMotion
+	if m.resize.probing {
+		// Shown for one probe after a resize: the terminal reports where
+		// it is, which is the frame's top row.
+		v.Cursor = tea.NewCursor(0, 0)
+	}
 	return v
 }
 

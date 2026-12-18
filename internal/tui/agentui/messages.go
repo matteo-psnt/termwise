@@ -31,6 +31,7 @@ func (m Model) judgeCmd(command string) tea.Cmd {
 }
 
 func (m Model) handleWindowSize(msg tea.WindowSizeMsg) (tea.Model, tea.Cmd) {
+	settle := m.noteResize(msg.Width, msg.Height)
 	m.width = msg.Width
 	m.height = msg.Height
 	vpW, vpH := m.viewportDims()
@@ -46,7 +47,7 @@ func (m Model) handleWindowSize(msg tea.WindowSizeMsg) (tea.Model, tea.Cmd) {
 	// a new one or the thread keeps wrapping to the old terminal.
 	m.renderer = newRenderer(m.hasDarkBg, theme.Get(m.themeName), m.renderWidth())
 	m.refreshViewport()
-	return m, nil
+	return m, settle
 }
 
 // renderWidth is the column budget for rendered markdown: the viewport, less
