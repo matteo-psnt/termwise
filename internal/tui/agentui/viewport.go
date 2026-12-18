@@ -15,8 +15,8 @@ func (m Model) inputRowHeight() int {
 		// The command block wraps to the viewport width and approval adds a
 		// reason line, so both are variable height — measure rather than assume.
 		if md := modeFor(m.state); md != nil {
-			vpW, _ := m.viewportDims()
-			return strings.Count(md.renderInputRow(m, vpW), "\n") + 1
+			// The width alone: viewportDims measures this row to fit the height.
+			return strings.Count(md.renderInputRow(m, max(m.width, 10)), "\n") + 1
 		}
 		return 4
 	case stateAskPicker:
@@ -47,13 +47,19 @@ func (m Model) inputRowHeight() int {
 // it's visible.
 func (m Model) totalViewHeight() int {
 	_, vpH := m.viewportDims()
+	return vpH + m.chromeHeight()
+}
+
+// chromeHeight is every row but the thread's: header, two separators, the
+// input area, and the status line or the dropdown in its place.
+func (m Model) chromeHeight() int {
 	bottomH := 1 // status line
 	if m.state == stateIdle {
 		if matches, _ := m.visibleDropdown(); len(matches) > 0 {
 			bottomH = min(len(matches), slashDropdownMaxRows)
 		}
 	}
-	return 3 + vpH + m.inputRowHeight() + bottomH
+	return 3 + m.inputRowHeight() + bottomH
 }
 
 // viewportDims calculates viewport dimensions from terminal size.
@@ -70,6 +76,12 @@ func (m Model) viewportDims() (width, height int) {
 	// off the top.
 	if m.state == stateThinking || m.state == stateJudging {
 		innerH = max(innerH-1, 3)
+	}
+	// A panel in the input area (a picker, a proposal) takes rows from the
+	// thread, so the frame never outgrows the screen: an inline frame taller
+	// than the terminal is redrawn in full on every tick.
+	if m.height > 0 {
+		innerH = min(innerH, max(h-m.chromeHeight(), 0))
 	}
 	return innerW, innerH
 }

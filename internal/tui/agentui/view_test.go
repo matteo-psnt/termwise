@@ -49,3 +49,23 @@ func TestWrapToWidthLeavesShortLinesAlone(t *testing.T) {
 		t.Errorf("wrapToWidth() = %q", got)
 	}
 }
+
+// A picker in the input area takes rows from the thread rather than growing
+// the frame past the terminal: an inline frame taller than the screen is
+// redrawn in full on every tick.
+func TestPickerFrameFitsTheTerminal(t *testing.T) {
+	for _, height := range []int{24, 30, 50} {
+		m := newEventTestModel(t)
+		m.state = stateIdle
+		m.ready = true
+		m.width, m.height = 80, height
+		got, _ := runTheme(m, nil)
+		m = got.(Model)
+		if m.state != stateSlashPicker {
+			t.Fatalf("state = %v, want the theme picker open", m.state)
+		}
+		if lines := lipgloss.Height(m.render()); lines > min(height, popupHeight) {
+			t.Errorf("height %d: frame is %d lines", height, lines)
+		}
+	}
+}
