@@ -67,9 +67,12 @@ func (m Model) chromeHeight() int {
 func (m Model) viewportDims() (width, height int) {
 	// Layout: header(1) | viewport | sep(1) | input(1) | sep(1) | status(1)
 	innerW := max(m.width, 10)
+	// One row short of the terminal at most, as Gemini CLI keeps its live
+	// region: a frame filling the screen loses track of where it stands
+	// when the window then grows taller.
 	h := popupHeight
-	if m.height > 0 && m.height < h {
-		h = m.height
+	if m.height > 0 && m.height-1 < h {
+		h = max(m.height-1, 1)
 	}
 	innerH := max(h-5, 3) // header(1) + sep(1) + input(1) + sep(1) + status(1)
 	// While a turn runs the working line and its queue sit above the input,
