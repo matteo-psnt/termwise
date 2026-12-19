@@ -3,6 +3,7 @@ package agentui
 import (
 	"fmt"
 	"strings"
+	"time"
 
 	"charm.land/glamour/v2"
 	"charm.land/lipgloss/v2"
@@ -134,31 +135,36 @@ func (e AssistantEntry) render(r Renderer) string {
 	return "  " + hangingIndent(text, 2)
 }
 
-// ThinkingEntry is the model's reasoning, shown dimmed and cut to its last
-// few lines: it explains a turn but is not the answer.
-type ThinkingEntry struct{ Content string }
+// ThinkingEntry is the model's reasoning. While it streams, its last two
+// lines show under "∴ Thinking"; once the model moves on it folds to
+// "∴ Thought for 4s". The text is kept for the saved session.
+type ThinkingEntry struct {
+	Content string
+	Done    bool
+	Took    time.Duration // zero for reasoning loaded from a saved session
+}
 
 func (e ThinkingEntry) render(r Renderer) string {
+	dim := r.styles.ActionHints
+	if e.Done {
+		if e.Took <= 0 {
+			return dim.Render("∴ Thought")
+		}
+		return dim.Render("∴ Thought for " + formatDuration(e.Took))
+	}
+	out := dim.Render("∴ Thinking")
 	text := strings.TrimSpace(tty.VisibleControls(e.Content))
 	if text == "" {
-		return r.styles.ActionHints.Render("∴ thinking…")
+		return out
 	}
 	if r.width > 0 {
-		text = lipgloss.Wrap(text, r.width, "")
+		text = lipgloss.Wrap(text, max(r.width-threadGutter, 10), "")
 	}
 	lines := strings.Split(text, "\n")
-	hidden := 0
-	if len(lines) > maxThinkingLines {
-		hidden = len(lines) - maxThinkingLines
-		lines = lines[hidden:]
+	for _, l := range lines[max(len(lines)-maxThinkingLines, 0):] {
+		out += "\n  " + dim.Render(l)
 	}
-	var b strings.Builder
-	b.WriteString(r.styles.ActionHints.Render("∴ "))
-	if hidden > 0 {
-		b.WriteString(r.styles.ActionHints.Render(fmt.Sprintf("… %d earlier lines", hidden)) + "\n  ")
-	}
-	b.WriteString(r.styles.ActionHints.Render(hangingIndent(strings.Join(lines, "\n"), 2)))
-	return b.String()
+	return out
 }
 
 // ToolEntry is one tool call: a row that reads "◦ Reading path" while it
@@ -182,7 +188,7 @@ type ToolEntry struct {
 // maxThinkingLines how many of the reasoning.
 const (
 	maxDisplayLines  = 3
-	maxThinkingLines = 5
+	maxThinkingLines = 2
 )
 
 func (e ToolEntry) render(r Renderer) string {

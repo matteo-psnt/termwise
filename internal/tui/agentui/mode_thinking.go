@@ -126,8 +126,13 @@ func formatElapsed(start time.Time) string {
 	if d < 2*time.Second {
 		return ""
 	}
+	return formatDuration(d)
+}
+
+// formatDuration reads "4s" or "2m05s", rounding under a second up to 1s.
+func formatDuration(d time.Duration) string {
 	if d < time.Minute {
-		return fmt.Sprintf("%ds", int(d.Seconds()))
+		return fmt.Sprintf("%ds", max(int(d.Round(time.Second).Seconds()), 1))
 	}
 	return fmt.Sprintf("%dm%02ds", int(d.Minutes()), int(d.Seconds())%60)
 }

@@ -171,7 +171,8 @@ func (m *Model) finishGeneration() {
 	m.activeGeneration = 0
 	m.activity = ""
 	m.events = nil
-	m.streamIdx, m.thinkIdx = -1, -1
+	m.foldThinking()
+	m.streamIdx = -1
 }
 
 func (m Model) wrapActiveGeneration(cmd tea.Cmd) tea.Cmd {

@@ -101,7 +101,7 @@ func (m Model) handleEvents(msg eventsMsg) (tea.Model, tea.Cmd) {
 func (m *Model) applyEvent(ev agent.Event) tea.Cmd {
 	switch ev := ev.(type) {
 	case agent.TextDelta:
-		m.thinkIdx = -1
+		m.foldThinking()
 		if m.streamIdx < 0 {
 			m.appendThreadEntries(AssistantEntry{})
 			m.streamIdx = len(m.thread) - 1
@@ -114,15 +114,17 @@ func (m *Model) applyEvent(ev agent.Event) tea.Cmd {
 		if m.thinkIdx < 0 {
 			m.appendThreadEntries(ThinkingEntry{})
 			m.thinkIdx = len(m.thread) - 1
+			m.thinkStart = time.Now()
 		}
 		e, _ := m.thread[m.thinkIdx].(ThinkingEntry)
 		e.Content += ev.Text
 		m.thread[m.thinkIdx] = e
 		m.activity = "thinking"
 	case agent.ThinkingDone:
-		m.thinkIdx = -1
+		m.foldThinking()
 	case agent.ToolStart:
-		m.streamIdx, m.thinkIdx = -1, -1
+		m.foldThinking()
+		m.streamIdx = -1
 		m.setActivity(ev.Name, ev.Detail)
 		// The command and ask tools show up as their own entries (the
 		// proposal, the question) rather than as tool calls.
@@ -162,6 +164,20 @@ func (m *Model) applyEvent(ev agent.Event) tea.Cmd {
 		return m.sendQueued()
 	}
 	return nil
+}
+
+// foldThinking closes the reasoning being streamed, if any: it folds to one
+// line saying how long it took.
+func (m *Model) foldThinking() {
+	if m.thinkIdx < 0 || m.thinkIdx >= len(m.thread) {
+		m.thinkIdx = -1
+		return
+	}
+	if e, ok := m.thread[m.thinkIdx].(ThinkingEntry); ok {
+		e.Done, e.Took = true, time.Since(m.thinkStart)
+		m.thread[m.thinkIdx] = e
+	}
+	m.thinkIdx = -1
 }
 
 // finishTool fills in the row of the call a result belongs to. Parallel

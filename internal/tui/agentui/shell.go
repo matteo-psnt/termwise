@@ -70,6 +70,8 @@ type shell struct {
 	// and thinking deltas are appended to; -1 when none is open.
 	streamIdx int
 	thinkIdx  int
+	// thinkStart is when the reasoning at thinkIdx began, for "Thought for".
+	thinkStart time.Time
 	// queued holds prompts typed while a turn was running. They are sent,
 	// joined, as one prompt when the turn ends.
 	queued           []string

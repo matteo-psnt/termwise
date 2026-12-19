@@ -165,3 +165,24 @@ func TestReplyAfterToolsIsSetApart(t *testing.T) {
 		t.Errorf("no blank row between the output and the reply:\n%s", out)
 	}
 }
+
+// Reasoning shows its last two lines while it streams and folds to one line
+// once the model moves on to a tool or the reply.
+func TestReasoningFoldsWhenTheModelMovesOn(t *testing.T) {
+	m := applyAll(newEventTestModel(t),
+		agent.ThinkingDelta{Text: "one\ntwo\nthree"},
+	)
+	if got := stripANSI(m.thread[len(m.thread)-1].render(m.renderer)); got != "∴ Thinking\n  two\n  three" {
+		t.Errorf("streaming reasoning = %q", got)
+	}
+	m = applyAll(m, agent.ToolStart{ID: "1", Name: "read", Detail: "a.go"})
+	var folded string
+	for _, e := range m.thread {
+		if e, ok := e.(ThinkingEntry); ok {
+			folded = stripANSI(e.render(m.renderer))
+		}
+	}
+	if !strings.HasPrefix(folded, "∴ Thought for ") || strings.Contains(folded, "three") {
+		t.Errorf("folded reasoning = %q", folded)
+	}
+}

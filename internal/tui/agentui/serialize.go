@@ -48,7 +48,7 @@ func deserializeEntry(e history.SerializedEntry) ThreadEntry {
 	case history.EntryTypeAssistant:
 		return AssistantEntry{Content: e.Content}
 	case history.EntryTypeThinking:
-		return ThinkingEntry{Content: e.Content}
+		return ThinkingEntry{Content: e.Content, Done: true}
 	case history.EntryTypeTool:
 		return ToolEntry{Name: e.Name, Detail: e.Detail, Done: true, Output: e.Content, IsError: e.IsError}
 	case history.EntryTypeCommand:
