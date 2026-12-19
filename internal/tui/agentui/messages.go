@@ -2,6 +2,7 @@ package agentui
 
 import (
 	"context"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -129,7 +130,13 @@ func (m *Model) applyEvent(ev agent.Event) tea.Cmd {
 		// The command and ask tools show up as their own entries (the
 		// proposal, the question) rather than as tool calls.
 		if ev.Name != tools.CommandDef.Name && ev.Name != tools.AskDef.Name {
-			m.appendThreadEntries(ToolEntry{ID: ev.ID, Name: ev.Name, Detail: ev.Detail})
+			detail := ev.Detail
+			if m.cwd != "" {
+				// The model often passes absolute paths; inside the project
+				// they read better relative to it.
+				detail = strings.ReplaceAll(detail, m.cwd+string(filepath.Separator), "")
+			}
+			m.appendThreadEntries(ToolEntry{ID: ev.ID, Name: ev.Name, Detail: detail})
 		}
 	case agent.ToolEnd:
 		if ev.Name != tools.CommandDef.Name && ev.Name != tools.AskDef.Name {

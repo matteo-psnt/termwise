@@ -117,7 +117,9 @@ type shell struct {
 
 	// Paths
 	cfgPath string
-	workDir string
+	workDir string // the working directory, home as ~
+	// gitBranch is the branch checked out there, for the start screen.
+	gitBranch string
 	// cwd is the full working directory, resolved once at construction. The
 	// @-dropdown lists relative to it on every keystroke, so it must not be an
 	// os.Getwd() call per key.

@@ -142,6 +142,9 @@ func (m Model) idleEsc() (tea.Model, tea.Cmd) {
 func (idleMode) renderInputRow(m Model, _ int) string {
 	input := m.input
 	input.Placeholder = ""
+	if len(m.thread) == 0 && m.mode != modeExplain {
+		input.Placeholder = "Ask anything"
+	}
 	prompt := m.renderer.styles.InputPrompt.Render(" › ")
 
 	// Inline ghost suggestion is hidden while the dropdown is visible — the

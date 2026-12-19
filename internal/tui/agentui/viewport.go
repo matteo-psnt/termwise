@@ -99,14 +99,21 @@ func (m *Model) refreshViewport() {
 	}
 }
 
-// emptyStateHint returns the placeholder text shown when the thread is empty.
+// emptyStateHint is the start screen: where termwise is working and the
+// keys worth knowing.
+//
+//	~/Projects/termwise · main
+//
+//	/ commands   @ add a file   ↑ history
 func (m Model) emptyStateHint() string {
 	dim := m.renderer.styles.ActionHints
-	key := m.renderer.styles.HelpKey
+	faint := m.renderer.styles.ToolCall
 	if m.mode == modeExplain {
 		return dim.Render("  What command should I explain? Paste it below.")
 	}
-	return dim.Render("  Ready. Ask anything, or type ") +
-		key.Render("/") +
-		dim.Render(" for commands.")
+	where := "  " + dim.Render(m.workDir)
+	if m.gitBranch != "" {
+		where += faint.Render(" · " + m.gitBranch)
+	}
+	return "\n" + where + "\n\n  " + faint.Render("/ commands   @ add a file   ↑ history")
 }
