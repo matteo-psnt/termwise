@@ -27,11 +27,10 @@ type SerializedEntry struct {
 }
 
 const (
-	EntryTypeUser       = "user"
-	EntryTypeAssistant  = "assistant"
-	EntryTypeThinking   = "thinking"
-	EntryTypeToolCall   = "tool_call"
-	EntryTypeToolResult = "tool_result"
-	EntryTypeCommand    = "command"
-	EntryTypeError      = "error"
+	EntryTypeUser      = "user"
+	EntryTypeAssistant = "assistant"
+	EntryTypeThinking  = "thinking"
+	EntryTypeTool      = "tool"
+	EntryTypeCommand   = "command"
+	EntryTypeError     = "error"
 )

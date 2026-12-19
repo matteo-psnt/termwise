@@ -127,11 +127,11 @@ func (m *Model) applyEvent(ev agent.Event) tea.Cmd {
 		// The command and ask tools show up as their own entries (the
 		// proposal, the question) rather than as tool calls.
 		if ev.Name != tools.CommandDef.Name && ev.Name != tools.AskDef.Name {
-			m.appendThreadEntries(ToolCallEntry{ID: ev.ID, Name: ev.Name, Detail: ev.Detail})
+			m.appendThreadEntries(ToolEntry{ID: ev.ID, Name: ev.Name, Detail: ev.Detail})
 		}
 	case agent.ToolEnd:
 		if ev.Name != tools.CommandDef.Name && ev.Name != tools.AskDef.Name {
-			m.insertToolResult(ev.ID, ToolResultEntry{Content: ev.Output, IsError: ev.IsError})
+			m.finishTool(ev.ID, ev.Output, ev.IsError)
 		}
 	case agent.NeedsApproval:
 		m.pending = pendingToolState{command: ev.Command, approve: ev.Reply}
@@ -164,25 +164,15 @@ func (m *Model) applyEvent(ev agent.Event) tea.Cmd {
 	return nil
 }
 
-// insertToolResult places a result directly under its call. Parallel calls
-// finish in any order, so the result is not simply appended.
-func (m *Model) insertToolResult(id string, res ToolResultEntry) {
-	at := len(m.thread)
+// finishTool fills in the row of the call a result belongs to. Parallel
+// calls finish in any order, so the row is found by the call's ID.
+func (m *Model) finishTool(id, output string, isError bool) {
 	for i := len(m.thread) - 1; i >= 0; i-- {
-		if c, ok := m.thread[i].(ToolCallEntry); ok && c.ID == id {
-			at = i + 1
-			break
+		if e, ok := m.thread[i].(ToolEntry); ok && e.ID == id {
+			e.Done, e.Output, e.IsError = true, output, isError
+			m.thread[i] = e
+			return
 		}
-	}
-	m.thread = append(m.thread, nil)
-	copy(m.thread[at+1:], m.thread[at:])
-	m.thread[at] = res
-	// Entries being streamed into may have moved down.
-	if m.streamIdx >= at {
-		m.streamIdx++
-	}
-	if m.thinkIdx >= at {
-		m.thinkIdx++
 	}
 }
 

@@ -17,36 +17,30 @@ func indentOf(line string) int {
 	return len(plain) - len(strings.TrimLeft(plain, " "))
 }
 
-// A tool result nests under its call: the call sits flush with thread content,
-// the corner glyph one step in, and continuation lines under the corner's text.
-func TestToolResultNestsUnderItsCall(t *testing.T) {
+// A finished call is one row with what it found; a shell command keeps the
+// first lines of its output under it, indented to the row's text.
+func TestToolRows(t *testing.T) {
 	r := testRenderer()
-	lines := strings.Split(r.RenderThread([]ThreadEntry{
-		UserEntry{Content: "check the port"},
-		ToolCallEntry{Name: "bash", Detail: "lsof -i :5173"},
-		ToolResultEntry{Content: "one\ntwo"},
-	}, nil), "\n")
-
-	call, corner, cont := -1, -1, -1
-	for _, ln := range lines {
-		plain := stripANSI(ln)
-		switch {
-		case strings.Contains(plain, "•"):
-			call = indentOf(ln)
-		case strings.Contains(plain, "⎿"):
-			corner = indentOf(ln)
-		case strings.Contains(plain, "two"):
-			cont = indentOf(ln)
+	for _, tc := range []struct {
+		name string
+		e    ToolEntry
+		want []string
+	}{
+		{"running", ToolEntry{Name: "read", Detail: "a.go"}, []string{"◦ Reading a.go"}},
+		{"read", ToolEntry{Name: "read", Detail: "a.go", Done: true, Output: "1\n2\n3\n[truncated — showing lines 1–3]"}, []string{"• Read a.go  3 lines"}},
+		{"glob", ToolEntry{Name: "glob", Detail: "*.go", Done: true, Output: "Found 7 files\na.go"}, []string{"• Listed *.go  7 files"}},
+		{"glob none", ToolEntry{Name: "glob", Detail: "*.rs", Done: true, Output: "No files found"}, []string{"• Listed *.rs  no files"}},
+		{"grep content", ToolEntry{Name: "grep", Detail: "x", Done: true, Output: "a.go:1:x\n--\nb.go:9:x"}, []string{"• Searched x  2 matches"}},
+		{"grep count", ToolEntry{Name: "grep", Detail: "x", Done: true, Output: "a.go:3\n\nFound 3 total matches across 1 file."}, []string{"• Searched x  3 matches"}},
+		{"grep one", ToolEntry{Name: "grep", Detail: "x", Done: true, Output: "a.go:1:x"}, []string{"• Searched x  1 match"}},
+		{"bash", ToolEntry{Name: "bash", Detail: "ls", Done: true, Output: "a\nb\nc\nd\ne"}, []string{"• Ran ls", "  a", "  b", "  c", "  … +2 lines"}},
+		{"bash quiet", ToolEntry{Name: "bash", Detail: "true", Done: true}, []string{"• Ran true  no output"}},
+		{"error", ToolEntry{Name: "read", Detail: "x", Done: true, IsError: true, Output: "error: no such file\nmore"}, []string{"• Read x", "  no such file…"}},
+	} {
+		got := strings.Split(stripANSI(tc.e.render(r)), "\n")
+		if strings.Join(got, "|") != strings.Join(tc.want, "|") {
+			t.Errorf("%s:\n got %q\nwant %q", tc.name, got, tc.want)
 		}
-	}
-	if call != 0 {
-		t.Errorf("tool call indent = %d, want 0 (flush with thread content)", call)
-	}
-	if corner != 2 {
-		t.Errorf("result corner indent = %d, want 2", corner)
-	}
-	if cont != 5 {
-		t.Errorf("result continuation indent = %d, want 5", cont)
 	}
 }
 
@@ -87,7 +81,7 @@ func TestGatedToolCallIsAnnouncedOnlyOnce(t *testing.T) {
 
 	calls := 0
 	for _, e := range m.thread {
-		if _, ok := e.(ToolCallEntry); ok {
+		if _, ok := e.(ToolEntry); ok {
 			calls++
 		}
 	}
@@ -99,7 +93,7 @@ func TestGatedToolCallIsAnnouncedOnlyOnce(t *testing.T) {
 	}
 }
 
-// Parallel calls finish in any order; each result must land under its call.
+// Parallel calls finish in any order; each result must land in its call's row.
 func TestParallelToolResultsLandUnderTheirCalls(t *testing.T) {
 	m := applyAll(newEventTestModel(t),
 		agent.ToolStart{ID: "a", Name: "read", Detail: "a.go"},
@@ -109,14 +103,11 @@ func TestParallelToolResultsLandUnderTheirCalls(t *testing.T) {
 	)
 	var got []string
 	for _, e := range m.thread {
-		switch e := e.(type) {
-		case ToolCallEntry:
-			got = append(got, "call "+e.ID)
-		case ToolResultEntry:
-			got = append(got, "result "+e.Content)
+		if e, ok := e.(ToolEntry); ok {
+			got = append(got, e.ID+" "+e.Output)
 		}
 	}
-	if strings.Join(got, ", ") != "call a, result A, call b, result B" {
+	if strings.Join(got, ", ") != "a A, b B" {
 		t.Errorf("thread order = %v", got)
 	}
 }
@@ -160,5 +151,17 @@ func TestLongProseWrapsToTheRenderWidth(t *testing.T) {
 	flat := strings.Join(strings.Fields(out), " ")
 	if !strings.Contains(flat, "expires them after thirty minutes.") {
 		t.Errorf("tail of the paragraph went missing; got %q", flat)
+	}
+}
+
+// A reply after tool work starts after a blank row, so a tool's last output
+// line doesn't read as part of the answer.
+func TestReplyAfterToolsIsSetApart(t *testing.T) {
+	out := stripANSI(testRenderer().RenderThread([]ThreadEntry{
+		ToolEntry{Name: "bash", Detail: "ls", Done: true, Output: "a"},
+		AssistantEntry{Content: "Done."},
+	}, nil))
+	if !strings.Contains(out, "  a\n\n") {
+		t.Errorf("no blank row between the output and the reply:\n%s", out)
 	}
 }

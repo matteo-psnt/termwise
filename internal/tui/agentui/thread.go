@@ -54,6 +54,9 @@ func (r Renderer) RenderThread(entries []ThreadEntry, cache *renderCache) string
 	for i, e := range entries {
 		if i > 0 {
 			b.WriteString("\n")
+			if gapBefore(entries[i-1], e) {
+				b.WriteString("\n")
+			}
 		}
 		b.WriteString(cache.render(r, i, e))
 	}
@@ -61,6 +64,20 @@ func (r Renderer) RenderThread(entries []ThreadEntry, cache *renderCache) string
 		cache.entries = cache.entries[:len(entries)]
 	}
 	return b.String()
+}
+
+// gapBefore reports whether a blank row separates e from the entry before
+// it: a reply or a proposed command after the work that led to it, so the
+// last lines of a tool's output don't read as the start of the answer.
+func gapBefore(prev, e ThreadEntry) bool {
+	switch e.(type) {
+	case AssistantEntry, CommandEntry:
+		switch prev.(type) {
+		case ToolEntry, ThinkingEntry:
+			return true
+		}
+	}
+	return false
 }
 
 // renderCache holds the last rendered text of each thread entry by position.
@@ -131,8 +148,8 @@ func (e ThinkingEntry) render(r Renderer) string {
 	}
 	lines := strings.Split(text, "\n")
 	hidden := 0
-	if len(lines) > maxDisplayLines {
-		hidden = len(lines) - maxDisplayLines
+	if len(lines) > maxThinkingLines {
+		hidden = len(lines) - maxThinkingLines
 		lines = lines[hidden:]
 	}
 	var b strings.Builder
@@ -144,76 +161,136 @@ func (e ThinkingEntry) render(r Renderer) string {
 	return b.String()
 }
 
-// Tool call/result visual conventions:
+// ToolEntry is one tool call: a row that reads "◦ Reading path" while it
+// runs and "• Read path  37 lines" once it is done. A shell command keeps
+// the first few lines of its output under it, since they are often the
+// point; an error shows its first line in the error colour.
 //
-//   - bash(ls -la)
-//     ⎿  total 24
-//     drwxr-xr-x 3 user staff
-//     …
-//     12 more lines
-//
-// The call lives at column 0 so it reads as flush with normal thread content;
-// the result corner glyph sits at column 2 and continuation lines align under
-// the corner's content (column 5) so the result nests visibly beneath.
-const (
-	toolCallPrefix       = ""
-	toolResultPrefix     = "  "
-	toolResultContPrefix = "     "
-	maxDisplayLines      = 5
-)
-
-// ToolCallEntry shows a tool being invoked.
-type ToolCallEntry struct {
-	ID     string // the call's ID, so its result can be placed under it
-	Name   string // e.g. "bash"
-	Detail string // e.g. the command or path
-}
-
-func (e ToolCallEntry) render(r Renderer) string {
-	icon := r.styles.TWSymbol.Render("• ")
-	name := strings.ToLower(e.Name)
-	body := name
-	if e.Detail != "" {
-		body = name + r.styles.ToolCall.Render("("+tty.VisibleControls(e.Detail)+")")
-	}
-	return toolCallPrefix + icon + body
-}
-
-// ToolResultEntry shows the output of a tool call.
-type ToolResultEntry struct {
-	Content string
+//   - Ran go test ./...
+//     ok  github.com/…/agentui  0.9s
+//     … +4 lines
+type ToolEntry struct {
+	ID      string // the call's ID, so its result finds its row
+	Name    string // e.g. "bash"
+	Detail  string // e.g. the command or path
+	Done    bool
+	Output  string
 	IsError bool
 }
 
-func (e ToolResultEntry) render(r Renderer) string {
-	lines := strings.Split(strings.TrimRight(tty.VisibleControls(e.Content), "\n"), "\n")
-	total := len(lines)
-	display := lines
-	truncated := 0
-	if total > maxDisplayLines {
-		display = lines[:maxDisplayLines]
-		truncated = total - maxDisplayLines
-	}
-	if len(display) == 0 {
-		return ""
-	}
+// maxDisplayLines is how many lines of a shell command's output show, and
+// maxThinkingLines how many of the reasoning.
+const (
+	maxDisplayLines  = 3
+	maxThinkingLines = 5
+)
 
-	contentStyle := r.styles.ToolOutput
+func (e ToolEntry) render(r Renderer) string {
+	detail := firstLine(tty.VisibleControls(e.Detail))
+	if !e.Done {
+		text := upperFirst(activityVerb(e.Name))
+		if detail != "" {
+			text += " " + detail
+		}
+		return r.styles.TWSymbol.Render("◦ ") + r.styles.ToolCall.Render(text)
+	}
+	mark := r.styles.ToolDone.Render("• ")
 	if e.IsError {
-		contentStyle = r.styles.Error
+		mark = r.styles.Error.Render("• ")
 	}
-	marker := r.styles.ToolCall.Render("⎿  ")
+	row := mark + toolVerb(e.Name)
+	if detail != "" {
+		row += " " + detail
+	}
+	output := strings.TrimRight(tty.VisibleControls(e.Output), "\n")
+	if e.IsError {
+		if line := firstLine(strings.TrimPrefix(output, "error: ")); line != "" {
+			row += "\n  " + r.styles.Error.Render(line)
+		}
+		return row
+	}
+	if e.Name != "bash" {
+		if sum := toolSummary(e.Name, output); sum != "" {
+			row += "  " + r.styles.ToolOutput.Render(sum)
+		}
+		return row
+	}
+	if output == "" {
+		return row + "  " + r.styles.ToolOutput.Render("no output")
+	}
+	lines := strings.Split(output, "\n")
+	for _, l := range lines[:min(len(lines), maxDisplayLines)] {
+		row += "\n  " + r.styles.ToolOutput.Render(l)
+	}
+	if more := len(lines) - maxDisplayLines; more > 0 {
+		row += "\n  " + r.styles.ToolCall.Render(fmt.Sprintf("… +%d lines", more))
+	}
+	return row
+}
 
-	var b strings.Builder
-	b.WriteString(toolResultPrefix + marker + contentStyle.Render(display[0]))
-	for _, l := range display[1:] {
-		b.WriteString("\n" + toolResultContPrefix + contentStyle.Render(l))
+// toolVerb names a finished call in the past tense.
+func toolVerb(tool string) string {
+	switch tool {
+	case "read":
+		return "Read"
+	case "bash":
+		return "Ran"
+	case "grep":
+		return "Searched"
+	case "glob":
+		return "Listed"
+	default:
+		return upperFirst(tool)
 	}
-	if truncated > 0 {
-		b.WriteString("\n" + toolResultContPrefix +
-			r.styles.ToolCall.Render(fmt.Sprintf("… %d more lines", truncated)))
+}
+
+// toolSummary is the short outcome after a finished call: how much it read
+// or found.
+func toolSummary(tool, output string) string {
+	lines := strings.Split(output, "\n")
+	switch tool {
+	case "read":
+		n := 0
+		for _, l := range lines {
+			if !strings.HasPrefix(l, "[") {
+				n++
+			}
+		}
+		return plural(n, "line")
+	case "grep", "glob":
+		first := lines[0]
+		switch {
+		case strings.HasPrefix(first, "No "):
+			return strings.ToLower(strings.TrimSuffix(strings.TrimSuffix(first, " found"), "."))
+		case strings.HasPrefix(first, "Found "):
+			return strings.TrimPrefix(first, "Found ")
+		}
+		// Content mode: one line a match, then perhaps a total.
+		for _, l := range lines {
+			var n int
+			if _, err := fmt.Sscanf(strings.TrimSpace(l), "Found %d total", &n); err == nil {
+				return plural(n, "match")
+			}
+		}
+		n := 0
+		for _, l := range lines {
+			if l != "" && l != "--" && !strings.HasPrefix(l, "(") && !strings.HasPrefix(l, "[") {
+				n++
+			}
+		}
+		return plural(n, "match")
 	}
-	return b.String()
+	return ""
+}
+
+func plural(n int, noun string) string {
+	if n == 1 {
+		return "1 " + noun
+	}
+	if strings.HasSuffix(noun, "ch") {
+		return fmt.Sprintf("%d %ses", n, noun)
+	}
+	return fmt.Sprintf("%d %ss", n, noun)
 }
 
 // CommandEntry shows a shell command the model wants to push to the shell buffer.

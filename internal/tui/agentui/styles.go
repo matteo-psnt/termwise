@@ -32,6 +32,7 @@ type Styles struct {
 	UserSymbol  lipgloss.Style
 	TWSymbol    lipgloss.Style
 	ToolCall    lipgloss.Style
+	ToolDone    lipgloss.Style
 	ToolOutput  lipgloss.Style
 	Spinner     lipgloss.Style
 	Error       lipgloss.Style
@@ -61,6 +62,7 @@ func newStyles(hasDarkBg bool, palette theme.Palette) Styles {
 		UserSymbol:  lipgloss.NewStyle().Faint(true),
 		TWSymbol:    lipgloss.NewStyle().Foreground(accent),
 		ToolCall:    lipgloss.NewStyle().Faint(true),
+		ToolDone:    lipgloss.NewStyle().Foreground(resolve(palette.Success)),
 		ToolOutput:  lipgloss.NewStyle().Foreground(dim),
 		Spinner:     lipgloss.NewStyle().Foreground(accent),
 		Error:       lipgloss.NewStyle().Foreground(errCol),
