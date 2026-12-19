@@ -8,9 +8,8 @@ import (
 	"time"
 )
 
-// poll reports POLLNVAL for a descriptor it can't watch (as macOS does for
-// /dev/tty). That must be an error, not "readable": the read that follows
-// would block forever on a terminal that never answers.
+// A descriptor the wait can't watch must be an error, not "readable": the
+// read that follows would block forever on a terminal that never answers.
 func TestWaitReadableRejectsUnpollableFD(t *testing.T) {
 	r, w, err := os.Pipe()
 	if err != nil {
