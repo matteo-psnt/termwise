@@ -12,6 +12,7 @@ var designs = []design{
 	{"B", "Codex-style", drawCodex},
 	{"C", "Claude Code-style", drawClaude},
 	{"D", "Rail", drawRail},
+	{"E", "Blend", drawBlend},
 }
 
 // ── A: today's look, with the working line above the input box ──────────

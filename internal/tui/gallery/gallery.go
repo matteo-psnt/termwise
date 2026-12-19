@@ -47,7 +47,7 @@ func Run() error {
 			name = cfg.Settings.Theme
 		}
 	}
-	m := model{k: newKit(dark, theme.Get(name)), screen: working, started: time.Now()}
+	m := model{k: newKit(dark, theme.Get(name)), screen: working, started: time.Now(), at: len(designs) - 1}
 	_, err := tea.NewProgram(m).Run()
 	return err
 }
