@@ -14,13 +14,8 @@ import (
 // disambiguation — which delivers a distinct Shift+Enter on capable terminals —
 // is enabled by bubbletea automatically.
 func (m Model) View() tea.View {
-	v := tea.NewView(m.render())
+	v := tea.NewView(m.render() + m.viewSuffix())
 	v.MouseMode = tea.MouseModeCellMotion
-	if m.resize.probing {
-		// Shown for one probe after a resize: the terminal reports where
-		// it is, which is the frame's top row.
-		v.Cursor = tea.NewCursor(0, 0)
-	}
 	return v
 }
 
