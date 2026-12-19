@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/matteo-psnt/termwise/internal/agent"
 	"github.com/matteo-psnt/termwise/internal/theme"
@@ -240,5 +241,70 @@ func TestToolPathsReadRelativeToTheProject(t *testing.T) {
 	}
 	if strings.Join(got, "|") != "a/b.go|cat /work/proj/a/b.go" {
 		t.Errorf("details = %q", got)
+	}
+}
+
+// Nothing in the thread is wider than the box (the renderer's width plus
+// the gutter): the viewport has no sideways
+// scrolling, so anything past the edge would be lost.
+func TestEveryRowFitsTheWidth(t *testing.T) {
+	const width = 40
+	long := "echo first part of a deliberately long command line; echo second part that keeps going past the edge"
+	r := newRenderer(true, theme.Get("nord"), width-threadGutter)
+	out := r.RenderThread([]ThreadEntry{
+		UserEntry{Content: long},
+		ToolEntry{Name: "bash", Detail: long, Done: true, Output: strings.Repeat("x", 150)},
+		ToolEntry{Name: "read", Detail: long, Done: true, IsError: true, Output: "error: " + long},
+		CommandEntry{Content: long},
+		ErrorEntry{Content: long},
+		SystemEntry{Content: long},
+		AssistantEntry{Content: "Run:\n\n```sh\n" + long + "\n```"},
+	}, nil)
+	for i, row := range strings.Split(out, "\n") {
+		if w := lipgloss.Width(row); w > width {
+			t.Errorf("row %d is %d wide, past %d: %q", i, w, width, ansi.Strip(row))
+		}
+	}
+}
+
+// A long command wraps under the tool's name and stops after two rows.
+func TestLongCommandStopsAfterTwoRows(t *testing.T) {
+	r := newRenderer(true, theme.Get("nord"), 40-threadGutter)
+	long := "echo first part of a deliberately long command line; echo second part that keeps going past the edge"
+	rows := strings.Split(ansi.Strip(ToolEntry{Name: "bash", Detail: long}.render(r)), "\n")
+	if len(rows) != 2 {
+		t.Fatalf("got %d rows, want 2: %q", len(rows), rows)
+	}
+	if !strings.HasPrefix(rows[0], "⏺ Bash(echo first") || !strings.HasPrefix(rows[1], "  ") || !strings.HasSuffix(rows[1], "…)") {
+		t.Errorf("rows = %q, want the call wrapped under its name and ending in …)", rows)
+	}
+
+	short := ansi.Strip(ToolEntry{Name: "bash", Detail: "ls"}.render(r))
+	if short != "⏺ Bash(ls)" {
+		t.Errorf("short call = %q", short)
+	}
+}
+
+// Output rows count toward the three-row cap after wrapping, so the hidden
+// count says how many rows are left, not source lines.
+func TestWrappedOutputCountsTowardTheCap(t *testing.T) {
+	r := newRenderer(true, theme.Get("nord"), 40-threadGutter)
+	// 35 columns of room after the five-column indent: 150 x's is 5 rows.
+	out := ansi.Strip(ToolEntry{Name: "bash", Detail: "x", Done: true, Output: strings.Repeat("x", 150)}.render(r))
+	rows := strings.Split(out, "\n")
+	if len(rows) != 5 || strings.TrimSpace(rows[4]) != "… +2 lines" {
+		t.Errorf("rows = %q, want the call, 3 output rows and … +2 lines", rows)
+	}
+}
+
+// A proposed command sits apart from the reply above it, as it does after
+// tool calls.
+func TestBlankRowBeforeAProposedCommand(t *testing.T) {
+	out := stripANSI(testRenderer().RenderThread([]ThreadEntry{
+		AssistantEntry{Content: "Here's a command to run the tests:"},
+		CommandEntry{Content: "go test ./..."},
+	}, nil))
+	if !strings.Contains(out, "tests:\n\n  $ go test ./...") {
+		t.Errorf("no blank row between the reply and its command:\n%q", out)
 	}
 }

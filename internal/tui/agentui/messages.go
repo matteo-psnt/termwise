@@ -38,6 +38,9 @@ func (m Model) handleWindowSize(msg tea.WindowSizeMsg) (tea.Model, tea.Cmd) {
 	vpW, vpH := m.viewportDims()
 	if !m.ready {
 		m.vp = viewport.New(viewport.WithWidth(vpW), viewport.WithHeight(vpH))
+		// Every row is wrapped to the width, so there is nothing to scroll
+		// sideways to.
+		m.vp.SetHorizontalStep(0)
 		m.ready = true
 	} else {
 		m.vp.SetWidth(vpW)

@@ -71,7 +71,9 @@ func (m Model) renderedView() string {
 			vp.GotoBottom()
 		}
 	}
-	parts := []string{m.renderHeader(m.width), vp.View()}
+	// A blank row always parts the thread from what is below it, scrolled
+	// or not.
+	parts := []string{m.renderHeader(m.width), vp.View() + "\n"}
 	if working := m.renderWorking(vpW); working != "" {
 		parts = append(parts, working) // its trailing newline is the blank row
 	}

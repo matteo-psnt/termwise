@@ -50,8 +50,8 @@ func (m Model) totalViewHeight() int {
 	return vpH + m.chromeHeight()
 }
 
-// chromeHeight is every row but the thread's: header, the working line and
-// its queue, two separators, the input area, and the status line or the
+// chromeHeight is every row but the thread's: header, the blank row under
+// the thread, the working line and its queue, two separators, the input area, and the status line or the
 // dropdown in its place.
 func (m Model) chromeHeight() int {
 	bottomH := 1 // status line
@@ -60,12 +60,12 @@ func (m Model) chromeHeight() int {
 			bottomH = min(len(matches), slashDropdownMaxRows)
 		}
 	}
-	return 3 + m.workingHeight() + m.inputRowHeight() + bottomH
+	return 4 + m.workingHeight() + m.inputRowHeight() + bottomH
 }
 
 // viewportDims calculates viewport dimensions from terminal size.
 func (m Model) viewportDims() (width, height int) {
-	// Layout: header(1) | viewport | sep(1) | input(1) | sep(1) | status(1)
+	// Layout: header(1) | viewport | blank(1) | sep(1) | input(1) | sep(1) | status(1)
 	innerW := max(m.width, 10)
 	// One row short of the terminal at most, as Gemini CLI keeps its live
 	// region: a frame filling the screen loses track of where it stands
@@ -74,7 +74,7 @@ func (m Model) viewportDims() (width, height int) {
 	if m.height > 0 && m.height-1 < h {
 		h = max(m.height-1, 1)
 	}
-	innerH := max(h-5, 3) // header(1) + sep(1) + input(1) + sep(1) + status(1)
+	innerH := max(h-6, 3) // header(1) + blank(1) + sep(1) + input(1) + sep(1) + status(1)
 	// While a turn runs the working line and its queue sit above the input,
 	// so the thread gives up their rows rather than the header scrolling off
 	// the top.

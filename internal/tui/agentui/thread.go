@@ -6,6 +6,7 @@ import (
 
 	"charm.land/glamour/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/matteo-psnt/termwise/internal/theme"
 	"github.com/matteo-psnt/termwise/internal/tty"
@@ -67,16 +68,16 @@ func (r Renderer) RenderThread(entries []ThreadEntry, cache *renderCache) string
 }
 
 // gapBefore reports whether a blank row separates e from the entry before
-// it: around your messages, between tool calls, and before a reply or a
-// proposed command that follows the work that led to it.
+// it: around your messages, between tool calls, before a proposed command,
+// and before a reply that follows the work that led to it.
 func gapBefore(prev, e ThreadEntry) bool {
 	if _, ok := prev.(UserEntry); ok {
 		return true
 	}
 	switch e.(type) {
-	case UserEntry, ToolEntry:
+	case UserEntry, ToolEntry, CommandEntry:
 		return true
-	case AssistantEntry, CommandEntry:
+	case AssistantEntry:
 		switch prev.(type) {
 		case ToolEntry:
 			return true
@@ -176,8 +177,16 @@ type ToolEntry struct {
 	Stopped bool
 }
 
-// maxDisplayLines is how many lines of a shell command's output show.
+// maxDisplayLines is how many rows of a shell command's output show, counted
+// after wrapping.
 const maxDisplayLines = 3
+
+// A long call row wraps under its name for at most maxCallRows rows, and
+// shows at most maxCallChars of its detail, then ends in "…)".
+const (
+	maxCallRows  = 2
+	maxCallChars = 160
+)
 
 const (
 	resultCorner = "  ⎿  "
@@ -192,10 +201,7 @@ func (e ToolEntry) render(r Renderer) string {
 	case e.Done && !e.Stopped:
 		mark = r.styles.ToolDone.Render("⏺ ")
 	}
-	call := mark + lipgloss.NewStyle().Bold(true).Render(upperFirst(e.Name))
-	if detail := firstLine(tty.VisibleControls(e.Detail)); detail != "" {
-		call += "(" + detail + ")"
-	}
+	call := mark + e.callRows(r)
 	if !e.Done {
 		return call
 	}
@@ -212,9 +218,6 @@ func (e ToolEntry) render(r Renderer) string {
 			break
 		}
 		lines = strings.Split(output, "\n")
-		if more := len(lines) - maxDisplayLines; more > 0 {
-			lines = append(lines[:maxDisplayLines], fmt.Sprintf("… +%d lines", more))
-		}
 	case e.IsError:
 		lines = []string{firstLine(strings.TrimPrefix(output, "error: "))}
 	default:
@@ -229,6 +232,11 @@ func (e ToolEntry) render(r Renderer) string {
 	if e.IsError {
 		style = r.styles.Error
 	}
+	lines = wrapRows(lines, r.boxWidth()-len(resultIndent))
+	if e.Name == "bash" && len(lines) > maxDisplayLines {
+		more := len(lines) - maxDisplayLines
+		lines = append(lines[:maxDisplayLines], fmt.Sprintf("… +%d lines", more))
+	}
 	out := call
 	for i, l := range lines {
 		prefix := resultIndent
@@ -238,6 +246,86 @@ func (e ToolEntry) render(r Renderer) string {
 		out += "\n" + prefix + style.Render(l)
 	}
 	return out
+}
+
+// callRows is the call after its mark: the bold name and the detail in
+// parentheses, wrapped under the name. A long detail stops after maxCallRows
+// rows or maxCallChars characters and ends in "…)".
+//
+//	Bash(echo "a long command that goes on past the edge of the box and
+//	  keeps going until it is cut…)
+func (e ToolEntry) callRows(r Renderer) string {
+	name := lipgloss.NewStyle().Bold(true).Render(upperFirst(e.Name))
+	detail := strings.TrimRight(tty.VisibleControls(e.Detail), "\n")
+	if detail == "" {
+		return name
+	}
+	cut := false
+	if lines := strings.Split(detail, "\n"); len(lines) > maxCallRows {
+		detail, cut = strings.Join(lines[:maxCallRows], "\n"), true
+	}
+	if runes := []rune(detail); len(runes) > maxCallChars {
+		detail, cut = string(runes[:maxCallChars]), true
+	}
+	width := r.boxWidth() - 2 // after the mark
+	if !cut {
+		rows := wrapRows([]string{name + "(" + detail + ")"}, width)
+		if len(rows) <= maxCallRows {
+			return strings.Join(rows, "\n  ")
+		}
+	}
+	rows := wrapRows([]string{name + "(" + detail}, width)
+	rows = rows[:min(len(rows), maxCallRows)]
+	last := rows[len(rows)-1]
+	if r.width > 0 {
+		last = ansi.Truncate(last, width-2, "")
+	}
+	rows[len(rows)-1] = strings.TrimRight(last, " ") + "…)"
+	return strings.Join(rows, "\n  ")
+}
+
+// boxWidth is the width a row may fill: the wrap width plus the gutter that
+// marks and indents sit in. Zero when there is no width yet.
+func (r Renderer) boxWidth() int {
+	if r.width <= 0 {
+		return 0
+	}
+	return r.width + threadGutter
+}
+
+// wrapRows wraps each line to width, breaking inside a word only when the
+// word alone is too long. Zero or less means do not wrap.
+func wrapRows(lines []string, width int) []string {
+	if width <= 0 {
+		var out []string
+		for _, l := range lines {
+			out = append(out, strings.Split(l, "\n")...)
+		}
+		return out
+	}
+	var out []string
+	for _, l := range lines {
+		for _, row := range strings.Split(lipgloss.Wrap(l, width, ""), "\n") {
+			out = append(out, strings.TrimRight(row, " "))
+		}
+	}
+	return out
+}
+
+// wrapText wraps s to width, styles each row on its own (styling the block
+// would pad every row to the widest, past the edge once indented) and
+// indents every row after the first by indent spaces, under the text after
+// a mark of that width.
+func wrapText(s string, style lipgloss.Style, width, indent int) string {
+	rows := wrapRows([]string{s}, width)
+	pad := strings.Repeat(" ", indent)
+	for i, row := range rows {
+		rows[i] = style.Render(row)
+		if i > 0 {
+			rows[i] = pad + rows[i]
+		}
+	}
+	return strings.Join(rows, "\n")
 }
 
 // toolSummary is the short outcome after a finished call: how much it read
@@ -296,14 +384,14 @@ func plural(n int, noun string) string {
 type CommandEntry struct{ Content string }
 
 func (e CommandEntry) render(r Renderer) string {
-	return "  $ " + r.styles.Command.Render(hangingIndent(tty.VisibleControls(e.Content), 4))
+	return "  $ " + wrapText(tty.VisibleControls(e.Content), r.styles.Command, r.boxWidth()-4, 4)
 }
 
 // ErrorEntry shows an inline error message.
 type ErrorEntry struct{ Content string }
 
 func (e ErrorEntry) render(r Renderer) string {
-	return r.styles.Error.Render("Error: " + hangingIndent(tty.VisibleControls(e.Content), 2))
+	return wrapText("Error: "+tty.VisibleControls(e.Content), r.styles.Error, r.boxWidth()-2, 2)
 }
 
 // SystemEntry is an informational message from termwise itself
@@ -311,7 +399,7 @@ func (e ErrorEntry) render(r Renderer) string {
 type SystemEntry struct{ Content string }
 
 func (e SystemEntry) render(r Renderer) string {
-	return r.styles.ActionHints.Render(hangingIndent(tty.VisibleControls(e.Content), 2))
+	return wrapText(tty.VisibleControls(e.Content), r.styles.ActionHints, r.boxWidth()-2, 2)
 }
 
 // hangingIndent prefixes every line after the first with `width` spaces, so
