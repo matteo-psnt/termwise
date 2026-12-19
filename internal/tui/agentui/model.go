@@ -123,7 +123,7 @@ func newModel(cfg modelConfig) Model {
 	ta.Focus()
 
 	sp := spinner.New()
-	sp.Spinner = spinner.Dot
+	sp.Spinner = spinner.MiniDot
 
 	contextWindow := 32_000
 	if md, ok := catalog.Lookup(cfg.providerName, cfg.modelID); ok && md.ContextWindow > 0 {

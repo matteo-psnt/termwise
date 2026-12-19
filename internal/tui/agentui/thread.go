@@ -96,8 +96,8 @@ type ThreadEntry interface {
 	render(r Renderer) string
 }
 
-// threadGutter is the width every thread entry is indented by — the "◆ " or
-// "› " symbol and the hanging indent that lines continuation up under it. Wrap
+// threadGutter is the width every thread entry is indented by — the "› " or
+// "• " symbol and the hanging indent that lines continuation up under it. Wrap
 // width has to account for it or wrapped lines overrun the pane by exactly this
 // much.
 const threadGutter = 2
@@ -114,7 +114,7 @@ type AssistantEntry struct{ Content string }
 
 func (e AssistantEntry) render(r Renderer) string {
 	text := strings.TrimLeft(renderMarkdown(tty.VisibleControls(e.Content), r.glamour), "\n")
-	return r.styles.TWSymbol.Render("◆ ") + hangingIndent(text, 2)
+	return "  " + hangingIndent(text, 2)
 }
 
 // ThinkingEntry is the model's reasoning, shown dimmed and cut to its last
@@ -124,7 +124,7 @@ type ThinkingEntry struct{ Content string }
 func (e ThinkingEntry) render(r Renderer) string {
 	text := strings.TrimSpace(tty.VisibleControls(e.Content))
 	if text == "" {
-		return r.styles.ActionHints.Render("✻ thinking…")
+		return r.styles.ActionHints.Render("∴ thinking…")
 	}
 	if r.width > 0 {
 		text = lipgloss.Wrap(text, r.width, "")
@@ -136,7 +136,7 @@ func (e ThinkingEntry) render(r Renderer) string {
 		lines = lines[hidden:]
 	}
 	var b strings.Builder
-	b.WriteString(r.styles.ActionHints.Render("✻ "))
+	b.WriteString(r.styles.ActionHints.Render("∴ "))
 	if hidden > 0 {
 		b.WriteString(r.styles.ActionHints.Render(fmt.Sprintf("… %d earlier lines", hidden)) + "\n  ")
 	}
@@ -146,11 +146,11 @@ func (e ThinkingEntry) render(r Renderer) string {
 
 // Tool call/result visual conventions:
 //
-//	⏺ bash(ls -la)
-//	  ⎿  total 24
-//	     drwxr-xr-x 3 user staff
-//	     …
-//	     12 more lines
+//   - bash(ls -la)
+//     ⎿  total 24
+//     drwxr-xr-x 3 user staff
+//     …
+//     12 more lines
 //
 // The call lives at column 0 so it reads as flush with normal thread content;
 // the result corner glyph sits at column 2 and continuation lines align under
@@ -170,7 +170,7 @@ type ToolCallEntry struct {
 }
 
 func (e ToolCallEntry) render(r Renderer) string {
-	icon := r.styles.TWSymbol.Render("⏺ ")
+	icon := r.styles.TWSymbol.Render("• ")
 	name := strings.ToLower(e.Name)
 	body := name
 	if e.Detail != "" {
@@ -220,7 +220,7 @@ func (e ToolResultEntry) render(r Renderer) string {
 type CommandEntry struct{ Content string }
 
 func (e CommandEntry) render(r Renderer) string {
-	return r.styles.TWSymbol.Render("◆ ") + "$ " + r.styles.Command.Render(hangingIndent(tty.VisibleControls(e.Content), 4))
+	return "  $ " + r.styles.Command.Render(hangingIndent(tty.VisibleControls(e.Content), 4))
 }
 
 // ErrorEntry shows an inline error message.

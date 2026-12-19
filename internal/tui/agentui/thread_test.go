@@ -31,7 +31,7 @@ func TestToolResultNestsUnderItsCall(t *testing.T) {
 	for _, ln := range lines {
 		plain := stripANSI(ln)
 		switch {
-		case strings.Contains(plain, "⏺"):
+		case strings.Contains(plain, "•"):
 			call = indentOf(ln)
 		case strings.Contains(plain, "⎿"):
 			corner = indentOf(ln)
