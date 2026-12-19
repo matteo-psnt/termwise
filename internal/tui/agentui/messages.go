@@ -102,7 +102,6 @@ func (m Model) handleEvents(msg eventsMsg) (tea.Model, tea.Cmd) {
 func (m *Model) applyEvent(ev agent.Event) tea.Cmd {
 	switch ev := ev.(type) {
 	case agent.TextDelta:
-		m.foldThinking()
 		if m.streamIdx < 0 {
 			m.appendThreadEntries(AssistantEntry{})
 			m.streamIdx = len(m.thread) - 1
@@ -112,19 +111,9 @@ func (m *Model) applyEvent(ev agent.Event) tea.Cmd {
 		m.thread[m.streamIdx] = e
 		m.activity = "writing"
 	case agent.ThinkingDelta:
-		if m.thinkIdx < 0 {
-			m.appendThreadEntries(ThinkingEntry{})
-			m.thinkIdx = len(m.thread) - 1
-			m.thinkStart = time.Now()
-		}
-		e, _ := m.thread[m.thinkIdx].(ThinkingEntry)
-		e.Content += ev.Text
-		m.thread[m.thinkIdx] = e
+		// Reasoning is not shown in the thread: the working line says so.
 		m.activity = "thinking"
-	case agent.ThinkingDone:
-		m.foldThinking()
 	case agent.ToolStart:
-		m.foldThinking()
 		m.streamIdx = -1
 		detail := m.relativeDetail(ev.Name, ev.Detail)
 		m.setActivity(ev.Name, detail)
@@ -168,20 +157,6 @@ func (m *Model) applyEvent(ev agent.Event) tea.Cmd {
 	return nil
 }
 
-// foldThinking closes the reasoning being streamed, if any: it folds to one
-// line saying how long it took.
-func (m *Model) foldThinking() {
-	if m.thinkIdx < 0 || m.thinkIdx >= len(m.thread) {
-		m.thinkIdx = -1
-		return
-	}
-	if e, ok := m.thread[m.thinkIdx].(ThinkingEntry); ok {
-		e.Done, e.Took = true, time.Since(m.thinkStart)
-		m.thread[m.thinkIdx] = e
-	}
-	m.thinkIdx = -1
-}
-
 // relativeDetail shows a path argument inside the project relative to it:
 // the model often passes absolute ones. A shell command is left as it ran.
 func (m Model) relativeDetail(tool, detail string) string {
@@ -219,7 +194,6 @@ func (m *Model) finishTool(id, output string, isError bool) {
 }
 
 func (m *Model) finishTurn(done agent.Done) tea.Cmd {
-	took := time.Since(m.turnStartedAt)
 	m.finishGeneration()
 	m.clearPendingTool()
 	defer m.saveSession()
@@ -232,7 +206,6 @@ func (m *Model) finishTurn(done agent.Done) tea.Cmd {
 		return m.sendQueued()
 	}
 	m.logExchange(history.ExchangeKindText, done.Text, done.Turns, done.Tools)
-	m.appendThreadEntries(TurnEndEntry{Took: took})
 	m.clearShellCommand()
 	m.state = stateIdle
 	if cmd := m.sendQueued(); cmd != nil {

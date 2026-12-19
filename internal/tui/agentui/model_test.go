@@ -86,14 +86,12 @@ func TestTextDeltasStreamIntoOneEntry(t *testing.T) {
 		agent.ThinkingDelta{Text: "let me "}, agent.ThinkingDelta{Text: "check"}, agent.ThinkingDone{},
 		agent.TextDelta{Text: "Hello"}, agent.TextDelta{Text: ", world"},
 	)
-	if len(m.thread) != 2 {
+	// Reasoning stays out of the thread: only the reply is there.
+	if len(m.thread) != 1 {
 		t.Fatalf("thread = %#v", m.thread)
 	}
-	if e, ok := m.thread[0].(ThinkingEntry); !ok || e.Content != "let me check" {
-		t.Errorf("thinking = %#v", m.thread[0])
-	}
-	if e, ok := m.thread[1].(AssistantEntry); !ok || e.Content != "Hello, world" {
-		t.Errorf("reply = %#v", m.thread[1])
+	if e, ok := m.thread[0].(AssistantEntry); !ok || e.Content != "Hello, world" {
+		t.Errorf("reply = %#v", m.thread[0])
 	}
 }
 

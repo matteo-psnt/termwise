@@ -18,7 +18,6 @@ func TestThreadAndCommandBoxNeutraliseEscapes(t *testing.T) {
 		"command":     CommandEntry{Content: hostile}.render(r),
 		"tool call":   ToolEntry{Name: "bash", Detail: hostile}.render(r),
 		"assistant":   AssistantEntry{Content: hostile}.render(r),
-		"thinking":    ThinkingEntry{Content: hostile}.render(r),
 		"error":       ErrorEntry{Content: hostile}.render(r),
 		"command box": strings.Join(m.commandLines(hostile, 60), "\n"),
 	} {

@@ -19,8 +19,8 @@ func indentOf(line string) int {
 	return len(plain) - len(strings.TrimLeft(plain, " "))
 }
 
-// A finished call is one row with what it found; a shell command keeps the
-// first lines of its output under it, indented to the row's text.
+// A call reads as Claude Code draws it: the call, then its result under a
+// corner; a shell command keeps the first lines of its output there.
 func TestToolRows(t *testing.T) {
 	r := testRenderer()
 	for _, tc := range []struct {
@@ -28,19 +28,19 @@ func TestToolRows(t *testing.T) {
 		e    ToolEntry
 		want []string
 	}{
-		{"running", ToolEntry{Name: "read", Detail: "a.go"}, []string{"◦ Reading a.go"}},
-		{"read", ToolEntry{Name: "read", Detail: "a.go", Done: true, Output: "1\n2\n3\n[truncated — showing lines 1–3]"}, []string{"• Read a.go  3 lines"}},
-		{"glob", ToolEntry{Name: "glob", Detail: "*.go", Done: true, Output: "Found 7 files\na.go"}, []string{"• Listed *.go  7 files"}},
-		{"glob none", ToolEntry{Name: "glob", Detail: "*.rs", Done: true, Output: "No files found"}, []string{"• Listed *.rs  no files"}},
-		{"grep content", ToolEntry{Name: "grep", Detail: "x", Done: true, Output: "a.go:1:x\n--\nb.go:9:x"}, []string{"• Searched x  2 matches"}},
-		{"grep count", ToolEntry{Name: "grep", Detail: "x", Done: true, Output: "a.go:3\n\nFound 3 total matches across 1 file."}, []string{"• Searched x  3 matches"}},
-		{"grep one", ToolEntry{Name: "grep", Detail: "x", Done: true, Output: "a.go:1:x"}, []string{"• Searched x  1 match"}},
-		{"bash", ToolEntry{Name: "bash", Detail: "ls", Done: true, Output: "a\nb\nc\nd\ne"}, []string{"• Ran ls", "  a", "  b", "  c", "  … +2 lines"}},
-		{"bash quiet", ToolEntry{Name: "bash", Detail: "true", Done: true}, []string{"• Ran true  no output"}},
-		{"error", ToolEntry{Name: "read", Detail: "x", Done: true, IsError: true, Output: "error: no such file\nmore"}, []string{"• Read x", "  no such file…"}},
-		{"bash failing", ToolEntry{Name: "bash", Detail: "go test", Done: true, IsError: true, Output: "--- FAIL: TestX\nwant 1\ngot 2\nFAIL"}, []string{"• Ran go test", "  --- FAIL: TestX", "  want 1", "  got 2", "  … +1 lines"}},
-		{"stopped", ToolEntry{Name: "bash", Detail: "sleep 9", Done: true, Stopped: true}, []string{"• Ran sleep 9  stopped"}},
-		{"loaded, no output", ToolEntry{Name: "read", Detail: "a.go", Done: true}, []string{"• Read a.go"}},
+		{"running", ToolEntry{Name: "read", Detail: "a.go"}, []string{"⏺ Read(a.go)"}},
+		{"read", ToolEntry{Name: "read", Detail: "a.go", Done: true, Output: "1\n2\n3\n[truncated — showing lines 1–3]"}, []string{"⏺ Read(a.go)", "  ⎿  Read 3 lines"}},
+		{"glob", ToolEntry{Name: "glob", Detail: "*.go", Done: true, Output: "Found 7 files\na.go"}, []string{"⏺ Glob(*.go)", "  ⎿  Found 7 files"}},
+		{"glob none", ToolEntry{Name: "glob", Detail: "*.rs", Done: true, Output: "No files found"}, []string{"⏺ Glob(*.rs)", "  ⎿  No files found"}},
+		{"grep content", ToolEntry{Name: "grep", Detail: "x", Done: true, Output: "a.go:1:x\n--\nb.go:9:x"}, []string{"⏺ Grep(x)", "  ⎿  Found 2 matches"}},
+		{"grep count", ToolEntry{Name: "grep", Detail: "x", Done: true, Output: "a.go:3\n\nFound 3 total matches across 1 file."}, []string{"⏺ Grep(x)", "  ⎿  Found 3 matches"}},
+		{"grep one", ToolEntry{Name: "grep", Detail: "x", Done: true, Output: "a.go:1:x"}, []string{"⏺ Grep(x)", "  ⎿  Found 1 match"}},
+		{"bash", ToolEntry{Name: "bash", Detail: "ls", Done: true, Output: "a\nb\nc\nd\ne"}, []string{"⏺ Bash(ls)", "  ⎿  a", "     b", "     c", "     … +2 lines"}},
+		{"bash quiet", ToolEntry{Name: "bash", Detail: "true", Done: true}, []string{"⏺ Bash(true)", "  ⎿  (No output)"}},
+		{"error", ToolEntry{Name: "read", Detail: "x", Done: true, IsError: true, Output: "error: no such file\nmore"}, []string{"⏺ Read(x)", "  ⎿  no such file…"}},
+		{"bash failing", ToolEntry{Name: "bash", Detail: "go test", Done: true, IsError: true, Output: "--- FAIL: TestX\nwant 1\ngot 2\nFAIL"}, []string{"⏺ Bash(go test)", "  ⎿  --- FAIL: TestX", "     want 1", "     got 2", "     … +1 lines"}},
+		{"stopped", ToolEntry{Name: "bash", Detail: "sleep 9", Done: true, Stopped: true}, []string{"⏺ Bash(sleep 9)", "  ⎿  Interrupted"}},
+		{"loaded, no output", ToolEntry{Name: "read", Detail: "a.go", Done: true}, []string{"⏺ Read(a.go)"}},
 	} {
 		got := strings.Split(stripANSI(tc.e.render(r)), "\n")
 		if strings.Join(got, "|") != strings.Join(tc.want, "|") {
@@ -166,29 +166,8 @@ func TestReplyAfterToolsIsSetApart(t *testing.T) {
 		ToolEntry{Name: "bash", Detail: "ls", Done: true, Output: "a"},
 		AssistantEntry{Content: "Done."},
 	}, nil))
-	if !strings.Contains(out, "  a\n\n") {
+	if !strings.Contains(out, "⎿  a\n\n") {
 		t.Errorf("no blank row between the output and the reply:\n%s", out)
-	}
-}
-
-// Reasoning shows its last two lines while it streams and folds to one line
-// once the model moves on to a tool or the reply.
-func TestReasoningFoldsWhenTheModelMovesOn(t *testing.T) {
-	m := applyAll(newEventTestModel(t),
-		agent.ThinkingDelta{Text: "one\ntwo\nthree"},
-	)
-	if got := stripANSI(m.thread[len(m.thread)-1].render(m.renderer)); got != "∴ Thinking\n  two\n  three" {
-		t.Errorf("streaming reasoning = %q", got)
-	}
-	m = applyAll(m, agent.ToolStart{ID: "1", Name: "read", Detail: "a.go"})
-	var folded string
-	for _, e := range m.thread {
-		if e, ok := e.(ThinkingEntry); ok {
-			folded = stripANSI(e.render(m.renderer))
-		}
-	}
-	if !strings.HasPrefix(folded, "∴ Thought for ") || strings.Contains(folded, "three") {
-		t.Errorf("folded reasoning = %q", folded)
 	}
 }
 
