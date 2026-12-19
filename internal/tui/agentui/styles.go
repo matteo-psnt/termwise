@@ -41,7 +41,6 @@ type Styles struct {
 	InputPrompt lipgloss.Style
 	Suggestion  lipgloss.Style
 	ActionHints lipgloss.Style
-	StatusModel lipgloss.Style
 	CopyToast   lipgloss.Style
 	HelpKey     lipgloss.Style
 	HelpDesc    lipgloss.Style
@@ -72,7 +71,6 @@ func newStyles(hasDarkBg bool, palette theme.Palette) Styles {
 		InputPrompt: lipgloss.NewStyle().Foreground(accent),
 		Suggestion:  lipgloss.NewStyle().Foreground(dim).Italic(true),
 		ActionHints: lipgloss.NewStyle().Faint(true),
-		StatusModel: lipgloss.NewStyle().Foreground(accent),
 		CopyToast:   lipgloss.NewStyle().Foreground(accent).Bold(true).Reverse(true),
 		HelpKey:     lipgloss.NewStyle().Foreground(accent).Bold(true),
 		HelpDesc:    lipgloss.NewStyle().Faint(true),
