@@ -129,21 +129,24 @@ const threadGutter = 2
 // UserEntry is a message typed by the user.
 type UserEntry struct{ Content string }
 
-// It sits on a shaded band the width of the thread, wrapped to fit.
+// It sits on a shaded band the width of the thread, wrapped to fit. The
+// mark and the text are styled apart, each on the band's background: a
+// style's reset would otherwise clear the band for the rest of the row.
 func (e UserEntry) render(r Renderer) string {
 	text := tty.VisibleControls(e.Content)
 	band := r.styles.UserBand
+	mark := r.styles.UserSymbol.Background(band.GetBackground())
 	if r.width > 0 {
 		text = lipgloss.Wrap(text, r.width, "")
-		band = band.Width(r.width + threadGutter)
+		band = band.Width(r.width)
 	}
 	lines := strings.Split(text, "\n")
 	for i, l := range lines {
 		prefix := "  "
 		if i == 0 {
-			prefix = r.styles.UserSymbol.Render("› ")
+			prefix = "› "
 		}
-		lines[i] = band.Render(prefix + l)
+		lines[i] = mark.Render(prefix) + band.Render(l)
 	}
 	return strings.Join(lines, "\n")
 }
@@ -210,6 +213,8 @@ type ToolEntry struct {
 	Done    bool
 	Output  string
 	IsError bool
+	// Stopped means the turn ended before the call did: no result to show.
+	Stopped bool
 }
 
 // maxDisplayLines is how many lines of a shell command's output show, and
@@ -236,8 +241,11 @@ func (e ToolEntry) render(r Renderer) string {
 	if detail != "" {
 		row += " " + detail
 	}
+	if e.Stopped {
+		return row + "  " + r.styles.ToolCall.Render("stopped")
+	}
 	output := strings.TrimRight(tty.VisibleControls(e.Output), "\n")
-	if e.IsError {
+	if e.IsError && e.Name != "bash" {
 		if line := firstLine(strings.TrimPrefix(output, "error: ")); line != "" {
 			row += "\n  " + r.styles.Error.Render(line)
 		}
@@ -252,9 +260,14 @@ func (e ToolEntry) render(r Renderer) string {
 	if output == "" {
 		return row + "  " + r.styles.ToolOutput.Render("no output")
 	}
+	// A failing command's output is usually why it failed: show it, in red.
+	style := r.styles.ToolOutput
+	if e.IsError {
+		style = r.styles.Error
+	}
 	lines := strings.Split(output, "\n")
 	for _, l := range lines[:min(len(lines), maxDisplayLines)] {
-		row += "\n  " + r.styles.ToolOutput.Render(l)
+		row += "\n  " + style.Render(l)
 	}
 	if more := len(lines) - maxDisplayLines; more > 0 {
 		row += "\n  " + r.styles.ToolCall.Render(fmt.Sprintf("… +%d lines", more))
@@ -281,6 +294,9 @@ func toolVerb(tool string) string {
 // toolSummary is the short outcome after a finished call: how much it read
 // or found.
 func toolSummary(tool, output string) string {
+	if output == "" {
+		return ""
+	}
 	lines := strings.Split(output, "\n")
 	switch tool {
 	case "read":

@@ -85,19 +85,30 @@ func (m Model) renderWorking(w int) string {
 	rows := []string{" " + spin + " " + truncateLabel(firstLine(label), room) + dim.Render(tail)}
 
 	const mark, note = "↳ ", "  queued"
-	for _, q := range m.queued {
+	shown := m.queued
+	if len(shown) > maxQueuedRows {
+		shown = shown[:maxQueuedRows-1]
+	}
+	for _, q := range shown {
 		text := truncateLabel(firstLine(q), max(w-3-len(mark)-len(note), 8))
 		rows = append(rows, "   "+dim.Render(mark+text)+m.renderer.styles.HelpDesc.Faint(true).Render(note))
 	}
+	if more := len(m.queued) - len(shown); more > 0 {
+		rows = append(rows, "   "+dim.Render(fmt.Sprintf("↳ +%d more", more))+m.renderer.styles.HelpDesc.Faint(true).Render(note))
+	}
 	return strings.Join(rows, "\n") + "\n"
 }
+
+// maxQueuedRows caps the queue's rows, so a long queue on a short terminal
+// can't push the frame past the screen.
+const maxQueuedRows = 3
 
 // workingHeight is the rows renderWorking takes.
 func (m Model) workingHeight() int {
 	if m.state != stateThinking && m.state != stateJudging {
 		return 0
 	}
-	return 2 + len(m.queued)
+	return 2 + min(len(m.queued), maxQueuedRows)
 }
 
 // firstLine is s up to its first newline, with "…" when more follows.

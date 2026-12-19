@@ -22,6 +22,12 @@ func TestRewrapSurplusCountsOnlyVisibleText(t *testing.T) {
 		{"two rows over", line(150), 70, 2},
 		{"padding does not wrap", "hi" + strings.Repeat(" ", 98), 70, 0},
 		{"styling does not count", "\x1b[90m" + line(70) + "\x1b[0m", 70, 0},
+		{"padding after the style does not wrap", "\x1b[90mhi\x1b[0m" + strings.Repeat(" ", 98), 70, 0},
+		{"padding in a foreground style does not wrap", "\x1b[38;5;252mhi" + strings.Repeat(" ", 98) + "\x1b[0m", 70, 0},
+		{"painted padding wraps", "\x1b[48;5;236mhi" + strings.Repeat(" ", 98) + "\x1b[m", 70, 1},
+		{"truecolour background wraps", "\x1b[48;2;1;2;3mhi" + strings.Repeat(" ", 98) + "\x1b[m", 70, 1},
+		{"a reset ends the background", "\x1b[48;5;236mhi\x1b[0m" + strings.Repeat(" ", 98), 70, 0},
+		{"a hyperlink is not text", "\x1b]8;;https://x.y\x07link\x1b]8;;\x07" + strings.Repeat(" ", 98), 70, 0},
 		{"wide runes count double", strings.Repeat("界", 40), 70, 1},
 		{"each line on its own", line(100) + "\n" + line(10) + "\n" + line(100), 70, 2},
 	} {

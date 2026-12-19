@@ -107,3 +107,23 @@ func TestWorkingLineSitsAboveTheInputAndTheFrameFits(t *testing.T) {
 		}
 	}
 }
+
+// A long queue shows its first rows and a count, so it can't push the frame
+// past a short terminal.
+func TestLongQueueIsCapped(t *testing.T) {
+	m := newEventTestModel(t)
+	m.ready = true
+	m.width, m.height = 80, 14
+	m.state = stateThinking
+	m.queued = []string{"a", "b", "c", "d", "e", "f"}
+	// The real input: one row, no line numbers.
+	m.input.ShowLineNumbers = false
+	m.input.SetHeight(1)
+	out := stripANSI(m.render())
+	if lines := strings.Count(out, "\n") + 1; lines > 14 || lines != m.totalViewHeight() {
+		t.Errorf("frame is %d lines (totalViewHeight %d) on a 14-row terminal", lines, m.totalViewHeight())
+	}
+	if !strings.Contains(out, "↳ b") || strings.Contains(out, "↳ c") || !strings.Contains(out, "↳ +4 more") {
+		t.Errorf("queue rows wrong:\n%s", out)
+	}
+}

@@ -172,6 +172,7 @@ func (m *Model) finishGeneration() {
 	m.activity = ""
 	m.events = nil
 	m.foldThinking()
+	m.stopOpenTools()
 	m.streamIdx = -1
 }
 

@@ -126,16 +126,11 @@ func (m *Model) applyEvent(ev agent.Event) tea.Cmd {
 	case agent.ToolStart:
 		m.foldThinking()
 		m.streamIdx = -1
-		m.setActivity(ev.Name, ev.Detail)
+		detail := m.relativeDetail(ev.Name, ev.Detail)
+		m.setActivity(ev.Name, detail)
 		// The command and ask tools show up as their own entries (the
 		// proposal, the question) rather than as tool calls.
 		if ev.Name != tools.CommandDef.Name && ev.Name != tools.AskDef.Name {
-			detail := ev.Detail
-			if m.cwd != "" {
-				// The model often passes absolute paths; inside the project
-				// they read better relative to it.
-				detail = strings.ReplaceAll(detail, m.cwd+string(filepath.Separator), "")
-			}
 			m.appendThreadEntries(ToolEntry{ID: ev.ID, Name: ev.Name, Detail: detail})
 		}
 	case agent.ToolEnd:
@@ -185,6 +180,30 @@ func (m *Model) foldThinking() {
 		m.thread[m.thinkIdx] = e
 	}
 	m.thinkIdx = -1
+}
+
+// relativeDetail shows a path argument inside the project relative to it:
+// the model often passes absolute ones. A shell command is left as it ran.
+func (m Model) relativeDetail(tool, detail string) string {
+	if m.cwd == "" {
+		return detail
+	}
+	switch tool {
+	case "read", "grep", "glob":
+		return strings.ReplaceAll(detail, m.cwd+string(filepath.Separator), "")
+	}
+	return detail
+}
+
+// stopOpenTools marks every call still running as stopped: the turn ended
+// (Esc, an error) before it did.
+func (m *Model) stopOpenTools() {
+	for i, e := range m.thread {
+		if t, ok := e.(ToolEntry); ok && !t.Done {
+			t.Done, t.Stopped = true, true
+			m.thread[i] = t
+		}
+	}
 }
 
 // finishTool fills in the row of the call a result belongs to. Parallel

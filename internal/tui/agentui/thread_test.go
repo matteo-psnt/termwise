@@ -38,6 +38,9 @@ func TestToolRows(t *testing.T) {
 		{"bash", ToolEntry{Name: "bash", Detail: "ls", Done: true, Output: "a\nb\nc\nd\ne"}, []string{"• Ran ls", "  a", "  b", "  c", "  … +2 lines"}},
 		{"bash quiet", ToolEntry{Name: "bash", Detail: "true", Done: true}, []string{"• Ran true  no output"}},
 		{"error", ToolEntry{Name: "read", Detail: "x", Done: true, IsError: true, Output: "error: no such file\nmore"}, []string{"• Read x", "  no such file…"}},
+		{"bash failing", ToolEntry{Name: "bash", Detail: "go test", Done: true, IsError: true, Output: "--- FAIL: TestX\nwant 1\ngot 2\nFAIL"}, []string{"• Ran go test", "  --- FAIL: TestX", "  want 1", "  got 2", "  … +1 lines"}},
+		{"stopped", ToolEntry{Name: "bash", Detail: "sleep 9", Done: true, Stopped: true}, []string{"• Ran sleep 9  stopped"}},
+		{"loaded, no output", ToolEntry{Name: "read", Detail: "a.go", Done: true}, []string{"• Read a.go"}},
 	} {
 		got := strings.Split(stripANSI(tc.e.render(r)), "\n")
 		if strings.Join(got, "|") != strings.Join(tc.want, "|") {
@@ -209,10 +212,54 @@ func TestUserMessageWrapsOnABand(t *testing.T) {
 	if strings.Join(words, " ") != long {
 		t.Errorf("wrapped text = %q", strings.Join(words, " "))
 	}
+	// The text after the mark is still on the band: no reset since the last
+	// background was set.
+	first := lines[0]
+	before, _, found := strings.Cut(first, "please")
+	if !found {
+		t.Fatalf("first row has no text: %q", first)
+	}
+	if bg := strings.LastIndex(before, "48;"); bg < 0 || strings.LastIndex(before, "\x1b[0m") > bg || strings.LastIndex(before, "\x1b[m") > bg {
+		t.Errorf("first row's text is off the band: %q", first)
+	}
 	out := stripANSI(r.RenderThread([]ThreadEntry{
 		AssistantEntry{Content: "hi"}, UserEntry{Content: "x"}, AssistantEntry{Content: "y"},
 	}, nil))
 	if !strings.Contains(out, "\n\n› x") || !strings.Contains(out, "x"+strings.Repeat(" ", 19)+"\n\n") {
 		t.Errorf("no blank rows around the message:\n%q", out)
+	}
+}
+
+// Esc mid-tool leaves no row spinning: the open call reads as stopped.
+func TestInterruptStopsOpenToolRows(t *testing.T) {
+	m := applyAll(newEventTestModel(t),
+		agent.ToolStart{ID: "1", Name: "bash", Detail: "sleep 9"},
+	)
+	m.state = stateThinking
+	m.interruptActiveTurn()
+	for _, e := range m.thread {
+		if e, ok := e.(ToolEntry); ok && (!e.Done || !e.Stopped) {
+			t.Errorf("row after Esc = %+v, want done and stopped", e)
+		}
+	}
+}
+
+// Paths inside the project read relative to it; a shell command is shown
+// as it ran.
+func TestToolPathsReadRelativeToTheProject(t *testing.T) {
+	m := newEventTestModel(t)
+	m.cwd = "/work/proj"
+	m = applyAll(m,
+		agent.ToolStart{ID: "1", Name: "read", Detail: "/work/proj/a/b.go"},
+		agent.ToolStart{ID: "2", Name: "bash", Detail: "cat /work/proj/a/b.go"},
+	)
+	var got []string
+	for _, e := range m.thread {
+		if e, ok := e.(ToolEntry); ok {
+			got = append(got, e.Detail)
+		}
+	}
+	if strings.Join(got, "|") != "a/b.go|cat /work/proj/a/b.go" {
+		t.Errorf("details = %q", got)
 	}
 }
