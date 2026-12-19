@@ -1,6 +1,7 @@
 package agentui
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -125,5 +126,39 @@ func TestLongQueueIsCapped(t *testing.T) {
 	}
 	if !strings.Contains(out, "↳ b") || strings.Contains(out, "↳ c") || !strings.Contains(out, "↳ +4 more") {
 		t.Errorf("queue rows wrong:\n%s", out)
+	}
+}
+
+// A blank row always parts the thread from the input box, at the bottom of
+// the thread and scrolled up into it.
+func TestBlankRowAboveTheInput(t *testing.T) {
+	m := newEventTestModel(t)
+	m.ready = true
+	m.width, m.height = 80, 30
+	m.state = stateIdle
+	for i := range 40 {
+		m.thread = append(m.thread, AssistantEntry{Content: fmt.Sprintf("line %d", i)})
+	}
+	vpW, vpH := m.viewportDims()
+	m.vp.SetWidth(vpW)
+	m.vp.SetHeight(vpH)
+	m.refreshViewport()
+	rowAboveInput := func() string {
+		lines := strings.Split(stripANSI(m.render()), "\n")
+		for i, l := range lines {
+			if strings.HasPrefix(l, "───") {
+				return lines[i-1]
+			}
+		}
+		t.Fatal("no separator above the input")
+		return ""
+	}
+	if got := rowAboveInput(); strings.TrimSpace(got) != "" {
+		t.Errorf("at the bottom, the row above the input is %q, want blank", got)
+	}
+	m.vp.ScrollUp(5)
+	m.userScrolled = true
+	if got := rowAboveInput(); strings.TrimSpace(got) != "" {
+		t.Errorf("scrolled up, the row above the input is %q, want blank", got)
 	}
 }
