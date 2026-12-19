@@ -76,28 +76,35 @@ func (m Model) renderedView() string {
 			vp.GotoBottom()
 		}
 	}
-	return lipgloss.JoinVertical(lipgloss.Left,
-		m.renderHeader(m.width),
-		vp.View(),
-		inputSection,
-		bottom,
-	)
+	parts := []string{m.renderHeader(m.width), vp.View()}
+	if working := m.renderWorking(vpW); working != "" {
+		parts = append(parts, working) // its trailing newline is the blank row
+	}
+	return lipgloss.JoinVertical(lipgloss.Left, append(parts, inputSection, bottom)...)
 }
 
-// renderHeader renders the top title line. The title is rendered in accent
-// while the fill and scroll indicator stay dim for a cleaner visual hierarchy.
+// renderHeader renders the top title line: the name in accent, then a dim
+// rule carrying the scroll position when scrolled and the model at its end.
+//
+//	termwise ─────────────────────── ↓ 40% ── Haiku 5.5 · high ─
 func (m Model) renderHeader(w int) string {
+	dim := m.renderer.styles.Header
 	title := m.renderer.styles.HeaderTitle.Render(" termwise ")
-	var right string
+	model := m.modelShortName()
+	if eff := m.effectiveEffort(); eff != "" {
+		model += " · " + effortLabel(eff)
+	}
+	right := dim.Render(" " + model + " ─")
 	if m.userScrolled {
 		pct := int(m.vp.ScrollPercent() * 100)
-		right = m.renderer.styles.Header.Render(fmt.Sprintf(" ↓ %d%% ", pct))
+		right = dim.Render(fmt.Sprintf(" ↓ %d%% ──", pct)) + right
 	}
-
-	titleW := lipgloss.Width(title)
-	rightW := lipgloss.Width(right)
-	fill := max(w-titleW-rightW, 1)
-	return title + m.renderer.styles.Header.Render(strings.Repeat("─", fill)) + right
+	fill := w - lipgloss.Width(title) - lipgloss.Width(right)
+	if fill < 1 {
+		// Too narrow for the model: keep the name and the rule.
+		return title + dim.Render(strings.Repeat("─", max(w-lipgloss.Width(title), 0)))
+	}
+	return title + dim.Render(strings.Repeat("─", fill)) + right
 }
 
 // renderInputRow delegates to the active mode for the bottom input area.
@@ -183,34 +190,38 @@ func (m Model) renderHelpOverlay() string {
 	return strings.TrimRight(sb.String(), "\n")
 }
 
-// renderStatusLine renders a one-line status bar below the input separator:
+// renderStatusLine renders a one-line status bar below the input box: the
+// conversation's size on the left, the folder on the right. A notice (a
+// copy, "Esc again to clear") takes the folder's place while it shows.
 //
-//	termwise · Sonnet 4.6 [med] · 1,243 tok                  Esc again to clear
+//	4,842 tok                                       ~/Projects/termwise
 //
 // The token count is the conversation's size as the provider last counted
 // it, which is what fills the context window.
 func (m Model) renderStatusLine() string {
-	tokens := formatTokens(m.contextTokens)
-	modelPart := m.modelShortName()
-	if eff := m.effectiveEffort(); eff != "" {
-		modelPart += " [" + effortLabel(eff) + "]"
-	}
-
 	hints := m.renderer.styles.ActionHints
-	sep := hints.Render(" · ")
-	leftStr := hints.Render(" "+m.workDir) +
-		sep + m.renderer.styles.StatusModel.Render(modelPart) +
-		sep + hints.Render(tokens+" tok ")
+	left := " " + formatTokens(m.contextTokens) + " tok"
 	if m.providerName == "chatgpt" {
 		// OpenAI asks apps to say when requests draw on the user's plan.
-		leftStr += sep + hints.Render("Using ChatGPT plan ")
+		left += " · Using ChatGPT plan"
 	}
+	leftStr := hints.Render(left)
 
 	var rightStr string
-	if !m.copyToastUntil.IsZero() && time.Now().Before(m.copyToastUntil) {
+	switch {
+	case !m.copyToastUntil.IsZero() && time.Now().Before(m.copyToastUntil):
 		rightStr = m.renderer.styles.CopyToast.Render(" ✓ " + m.copyToastMsg + " ")
-	} else if !m.lastEscAt.IsZero() {
-		rightStr = hints.Render("  Esc again to clear  ")
+	case !m.lastEscAt.IsZero():
+		rightStr = hints.Render("Esc again to clear ")
+	default:
+		room := m.width - lipgloss.Width(leftStr) - 3
+		if dir := m.workDir; room > 4 {
+			if lipgloss.Width(dir) > room {
+				r := []rune(dir)
+				dir = "…" + string(r[len(r)-room+1:])
+			}
+			rightStr = hints.Render(dir + " ")
+		}
 	}
 
 	pad := max(m.width-lipgloss.Width(leftStr)-lipgloss.Width(rightStr), 0)

@@ -136,7 +136,8 @@ func extractSelection(content string, sel selectionState) string {
 		if i == b.line {
 			colEnd = b.col
 		}
-		out = append(out, sliceByCol(plain, colStart, colEnd))
+		// A row's padding (the band behind your messages) is not text.
+		out = append(out, strings.TrimRight(sliceByCol(plain, colStart, colEnd), " "))
 	}
 	return strings.Join(out, "\n")
 }

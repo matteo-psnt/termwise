@@ -14,9 +14,9 @@ func TestThreadAndCommandBoxNeutraliseEscapes(t *testing.T) {
 	const hostile = "ok\x1b]52;c;ZXZpbA==\x07\x1b[2J"
 	for name, out := range map[string]string{
 		"user":        UserEntry{Content: hostile}.render(r),
-		"tool result": ToolResultEntry{Content: hostile}.render(r),
+		"tool result": ToolEntry{Name: "bash", Done: true, Output: hostile}.render(r),
 		"command":     CommandEntry{Content: hostile}.render(r),
-		"tool call":   ToolCallEntry{Name: "bash", Detail: hostile}.render(r),
+		"tool call":   ToolEntry{Name: "bash", Detail: hostile}.render(r),
 		"assistant":   AssistantEntry{Content: hostile}.render(r),
 		"thinking":    ThinkingEntry{Content: hostile}.render(r),
 		"error":       ErrorEntry{Content: hostile}.render(r),

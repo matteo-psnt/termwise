@@ -6,6 +6,9 @@ import "github.com/matteo-psnt/termwise/internal/history"
 func serializeThread(entries []ThreadEntry) []history.SerializedEntry {
 	out := make([]history.SerializedEntry, 0, len(entries))
 	for _, e := range entries {
+		if _, ok := e.(TurnEndEntry); ok {
+			continue // drawn for the live thread only
+		}
 		out = append(out, serializeEntry(e))
 	}
 	return out
@@ -19,10 +22,8 @@ func serializeEntry(e ThreadEntry) history.SerializedEntry {
 		return history.SerializedEntry{Type: history.EntryTypeAssistant, Content: v.Content}
 	case ThinkingEntry:
 		return history.SerializedEntry{Type: history.EntryTypeThinking, Content: v.Content}
-	case ToolCallEntry:
-		return history.SerializedEntry{Type: history.EntryTypeToolCall, Name: v.Name, Detail: v.Detail}
-	case ToolResultEntry:
-		return history.SerializedEntry{Type: history.EntryTypeToolResult, Content: v.Content, IsError: v.IsError}
+	case ToolEntry:
+		return history.SerializedEntry{Type: history.EntryTypeTool, Name: v.Name, Detail: v.Detail, Content: v.Output, IsError: v.IsError}
 	case CommandEntry:
 		return history.SerializedEntry{Type: history.EntryTypeCommand, Content: v.Content}
 	case ErrorEntry:
@@ -50,11 +51,9 @@ func deserializeEntry(e history.SerializedEntry) ThreadEntry {
 	case history.EntryTypeAssistant:
 		return AssistantEntry{Content: e.Content}
 	case history.EntryTypeThinking:
-		return ThinkingEntry{Content: e.Content}
-	case history.EntryTypeToolCall:
-		return ToolCallEntry{Name: e.Name, Detail: e.Detail}
-	case history.EntryTypeToolResult:
-		return ToolResultEntry{Content: e.Content, IsError: e.IsError}
+		return ThinkingEntry{Content: e.Content, Done: true}
+	case history.EntryTypeTool:
+		return ToolEntry{Name: e.Name, Detail: e.Detail, Done: true, Output: e.Content, IsError: e.IsError}
 	case history.EntryTypeCommand:
 		return CommandEntry{Content: e.Content}
 	case history.EntryTypeError:

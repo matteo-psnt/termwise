@@ -2,8 +2,10 @@ package agentui
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
@@ -62,14 +64,99 @@ func rewrapSurplus(view string, width int) int {
 	}
 	extra := 0
 	for line := range strings.SplitSeq(view, "\n") {
-		// Padding is drawn as erased cells, which a terminal does not wrap:
-		// only the visible text counts.
-		text := strings.TrimRight(ansi.Strip(line), " ")
-		if w := ansi.StringWidth(text); w > width {
+		if w := paintedWidth(line); w > width {
 			extra += (w+width-1)/width - 1
 		}
 	}
 	return extra
+}
+
+// paintedWidth is how many columns of line a terminal re-wraps: up to its
+// last visible character or its last cell painted with a background.
+// Trailing spaces with no background are drawn as erased cells, which a
+// terminal does not wrap; the band behind your messages is painted, and
+// wraps like text.
+func paintedWidth(line string) int {
+	col, last := 0, 0
+	bg := false
+	for i := 0; i < len(line); {
+		if line[i] == ansi.ESC {
+			n := skipEscape(line[i:], &bg)
+			i += n
+			continue
+		}
+		r, size := utf8.DecodeRuneInString(line[i:])
+		i += size
+		col += ansi.StringWidth(string(r))
+		if r != ' ' || bg {
+			last = col
+		}
+	}
+	return last
+}
+
+// skipEscape returns the length of the escape sequence at the start of s,
+// following whether an SGR sequence sets or clears the background.
+func skipEscape(s string, bg *bool) int {
+	if len(s) < 2 {
+		return len(s)
+	}
+	switch s[1] {
+	case '[': // CSI: parameters, then a final byte in @–~
+		for j := 2; j < len(s); j++ {
+			if c := s[j]; c >= 0x40 && c <= 0x7e {
+				if c == 'm' {
+					trackBackground(s[2:j], bg)
+				}
+				return j + 1
+			}
+		}
+		return len(s)
+	case ']': // OSC (a hyperlink), ended by BEL or ESC \
+		for j := 2; j < len(s); j++ {
+			if s[j] == 0x07 {
+				return j + 1
+			}
+			if s[j] == ansi.ESC && j+1 < len(s) && s[j+1] == '\\' {
+				return j + 2
+			}
+		}
+		return len(s)
+	}
+	return 2
+}
+
+// trackBackground applies one SGR parameter list to whether a background
+// colour is set.
+func trackBackground(params string, bg *bool) {
+	ps := strings.FieldsFunc(params, func(r rune) bool { return r == ';' || r == ':' })
+	if len(ps) == 0 {
+		*bg = false
+		return
+	}
+	for i := 0; i < len(ps); i++ {
+		switch n, _ := strconv.Atoi(ps[i]); {
+		case n == 0 || n == 49:
+			*bg = false
+		case n == 48:
+			*bg = true
+			// 48;5;n or 48;2;r;g;b: skip the colour's own numbers.
+			if i+1 < len(ps) && ps[i+1] == "5" {
+				i += 2
+			} else if i+1 < len(ps) && ps[i+1] == "2" {
+				i += 4
+			}
+		case n == 38 || n == 58:
+			// A foreground or underline colour: skip its numbers too.
+			if i+1 < len(ps) && ps[i+1] == "5" {
+				i += 2
+			} else if i+1 < len(ps) && ps[i+1] == "2" {
+				i += 4
+			}
+		case (n >= 40 && n <= 47) || (n >= 100 && n <= 107):
+			*bg = true
+		}
+	}
 }
 
 // noteResize works out where the frame now on screen ends up once the

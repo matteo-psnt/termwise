@@ -2,6 +2,7 @@ package agentui
 
 import (
 	"context"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -101,7 +102,7 @@ func (m Model) handleEvents(msg eventsMsg) (tea.Model, tea.Cmd) {
 func (m *Model) applyEvent(ev agent.Event) tea.Cmd {
 	switch ev := ev.(type) {
 	case agent.TextDelta:
-		m.thinkIdx = -1
+		m.foldThinking()
 		if m.streamIdx < 0 {
 			m.appendThreadEntries(AssistantEntry{})
 			m.streamIdx = len(m.thread) - 1
@@ -109,29 +110,32 @@ func (m *Model) applyEvent(ev agent.Event) tea.Cmd {
 		e, _ := m.thread[m.streamIdx].(AssistantEntry)
 		e.Content += ev.Text
 		m.thread[m.streamIdx] = e
-		m.activity = ""
+		m.activity = "writing"
 	case agent.ThinkingDelta:
 		if m.thinkIdx < 0 {
 			m.appendThreadEntries(ThinkingEntry{})
 			m.thinkIdx = len(m.thread) - 1
+			m.thinkStart = time.Now()
 		}
 		e, _ := m.thread[m.thinkIdx].(ThinkingEntry)
 		e.Content += ev.Text
 		m.thread[m.thinkIdx] = e
 		m.activity = "thinking"
 	case agent.ThinkingDone:
-		m.thinkIdx = -1
+		m.foldThinking()
 	case agent.ToolStart:
-		m.streamIdx, m.thinkIdx = -1, -1
-		m.setActivity(ev.Name, ev.Detail)
+		m.foldThinking()
+		m.streamIdx = -1
+		detail := m.relativeDetail(ev.Name, ev.Detail)
+		m.setActivity(ev.Name, detail)
 		// The command and ask tools show up as their own entries (the
 		// proposal, the question) rather than as tool calls.
 		if ev.Name != tools.CommandDef.Name && ev.Name != tools.AskDef.Name {
-			m.appendThreadEntries(ToolCallEntry{ID: ev.ID, Name: ev.Name, Detail: ev.Detail})
+			m.appendThreadEntries(ToolEntry{ID: ev.ID, Name: ev.Name, Detail: detail})
 		}
 	case agent.ToolEnd:
 		if ev.Name != tools.CommandDef.Name && ev.Name != tools.AskDef.Name {
-			m.insertToolResult(ev.ID, ToolResultEntry{Content: ev.Output, IsError: ev.IsError})
+			m.finishTool(ev.ID, ev.Output, ev.IsError)
 		}
 	case agent.NeedsApproval:
 		m.pending = pendingToolState{command: ev.Command, approve: ev.Reply}
@@ -164,29 +168,58 @@ func (m *Model) applyEvent(ev agent.Event) tea.Cmd {
 	return nil
 }
 
-// insertToolResult places a result directly under its call. Parallel calls
-// finish in any order, so the result is not simply appended.
-func (m *Model) insertToolResult(id string, res ToolResultEntry) {
-	at := len(m.thread)
-	for i := len(m.thread) - 1; i >= 0; i-- {
-		if c, ok := m.thread[i].(ToolCallEntry); ok && c.ID == id {
-			at = i + 1
-			break
+// foldThinking closes the reasoning being streamed, if any: it folds to one
+// line saying how long it took.
+func (m *Model) foldThinking() {
+	if m.thinkIdx < 0 || m.thinkIdx >= len(m.thread) {
+		m.thinkIdx = -1
+		return
+	}
+	if e, ok := m.thread[m.thinkIdx].(ThinkingEntry); ok {
+		e.Done, e.Took = true, time.Since(m.thinkStart)
+		m.thread[m.thinkIdx] = e
+	}
+	m.thinkIdx = -1
+}
+
+// relativeDetail shows a path argument inside the project relative to it:
+// the model often passes absolute ones. A shell command is left as it ran.
+func (m Model) relativeDetail(tool, detail string) string {
+	if m.cwd == "" {
+		return detail
+	}
+	switch tool {
+	case "read", "grep", "glob":
+		return strings.ReplaceAll(detail, m.cwd+string(filepath.Separator), "")
+	}
+	return detail
+}
+
+// stopOpenTools marks every call still running as stopped: the turn ended
+// (Esc, an error) before it did.
+func (m *Model) stopOpenTools() {
+	for i, e := range m.thread {
+		if t, ok := e.(ToolEntry); ok && !t.Done {
+			t.Done, t.Stopped = true, true
+			m.thread[i] = t
 		}
 	}
-	m.thread = append(m.thread, nil)
-	copy(m.thread[at+1:], m.thread[at:])
-	m.thread[at] = res
-	// Entries being streamed into may have moved down.
-	if m.streamIdx >= at {
-		m.streamIdx++
-	}
-	if m.thinkIdx >= at {
-		m.thinkIdx++
+}
+
+// finishTool fills in the row of the call a result belongs to. Parallel
+// calls finish in any order, so the row is found by the call's ID.
+func (m *Model) finishTool(id, output string, isError bool) {
+	for i := len(m.thread) - 1; i >= 0; i-- {
+		if e, ok := m.thread[i].(ToolEntry); ok && e.ID == id {
+			e.Done, e.Output, e.IsError = true, output, isError
+			m.thread[i] = e
+			return
+		}
 	}
 }
 
 func (m *Model) finishTurn(done agent.Done) tea.Cmd {
+	took := time.Since(m.turnStartedAt)
 	m.finishGeneration()
 	m.clearPendingTool()
 	defer m.saveSession()
@@ -199,6 +232,7 @@ func (m *Model) finishTurn(done agent.Done) tea.Cmd {
 		return m.sendQueued()
 	}
 	m.logExchange(history.ExchangeKindText, done.Text, done.Turns, done.Tools)
+	m.appendThreadEntries(TurnEndEntry{Took: took})
 	m.clearShellCommand()
 	m.state = stateIdle
 	if cmd := m.sendQueued(); cmd != nil {
