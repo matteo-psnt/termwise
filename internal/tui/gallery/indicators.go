@@ -17,6 +17,10 @@ type indicators struct {
 
 var indicatorSets = []indicators{
 	{
+		name: "chosen", think: "∴", toolDone: "•", toolRun: "◦", answer: "", queued: "↳",
+		spin: []string{"⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"}, every: 80 * time.Millisecond,
+	},
+	{
 		name: "today", think: "✻", toolDone: "⏺", toolRun: "⏺", answer: "◆", queued: "↳",
 		spin: []string{"⣾", "⣽", "⣻", "⢿", "⡿", "⣟", "⣯", "⣷"}, every: 100 * time.Millisecond,
 	},
