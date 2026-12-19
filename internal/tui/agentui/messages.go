@@ -193,6 +193,7 @@ func (m *Model) finishTool(id, output string, isError bool) {
 }
 
 func (m *Model) finishTurn(done agent.Done) tea.Cmd {
+	took := time.Since(m.turnStartedAt)
 	m.finishGeneration()
 	m.clearPendingTool()
 	defer m.saveSession()
@@ -205,6 +206,7 @@ func (m *Model) finishTurn(done agent.Done) tea.Cmd {
 		return m.sendQueued()
 	}
 	m.logExchange(history.ExchangeKindText, done.Text, done.Turns, done.Tools)
+	m.appendThreadEntries(TurnEndEntry{Took: took})
 	m.clearShellCommand()
 	m.state = stateIdle
 	if cmd := m.sendQueued(); cmd != nil {

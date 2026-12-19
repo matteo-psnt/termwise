@@ -30,6 +30,7 @@ type Styles struct {
 	HeaderTitle lipgloss.Style
 	Separator   lipgloss.Style
 	UserSymbol  lipgloss.Style
+	UserBand    lipgloss.Style
 	TWSymbol    lipgloss.Style
 	ToolCall    lipgloss.Style
 	ToolDone    lipgloss.Style
@@ -60,6 +61,7 @@ func newStyles(hasDarkBg bool, palette theme.Palette) Styles {
 		HeaderTitle: lipgloss.NewStyle().Foreground(accent).Bold(true),
 		Separator:   lipgloss.NewStyle().Foreground(dim),
 		UserSymbol:  lipgloss.NewStyle().Faint(true),
+		UserBand:    lipgloss.NewStyle().Background(ld(lipgloss.Color("254"), lipgloss.Color("236"))),
 		TWSymbol:    lipgloss.NewStyle().Foreground(accent),
 		ToolCall:    lipgloss.NewStyle().Faint(true),
 		ToolDone:    lipgloss.NewStyle().Foreground(resolve(palette.Success)),

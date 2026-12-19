@@ -4,6 +4,8 @@ import (
 	"strings"
 	"testing"
 
+	"charm.land/lipgloss/v2"
+
 	"github.com/matteo-psnt/termwise/internal/agent"
 	"github.com/matteo-psnt/termwise/internal/theme"
 )
@@ -184,5 +186,33 @@ func TestReasoningFoldsWhenTheModelMovesOn(t *testing.T) {
 	}
 	if !strings.HasPrefix(folded, "∴ Thought for ") || strings.Contains(folded, "three") {
 		t.Errorf("folded reasoning = %q", folded)
+	}
+}
+
+// Your message wraps to the thread on a band the thread's width, and blank
+// rows set it apart from the turn around it.
+func TestUserMessageWrapsOnABand(t *testing.T) {
+	r := testRenderer()
+	r.width = 20
+	long := "please list every go file in internal and say what it does"
+	lines := strings.Split(UserEntry{Content: long}.render(r), "\n")
+	if len(lines) < 3 {
+		t.Fatalf("message did not wrap: %q", lines)
+	}
+	var words []string
+	for i, l := range lines {
+		if w := lipgloss.Width(l); w != 22 {
+			t.Errorf("band row %d is %d wide, want 22", i, w)
+		}
+		words = append(words, strings.Fields(strings.TrimPrefix(stripANSI(l), "› "))...)
+	}
+	if strings.Join(words, " ") != long {
+		t.Errorf("wrapped text = %q", strings.Join(words, " "))
+	}
+	out := stripANSI(r.RenderThread([]ThreadEntry{
+		AssistantEntry{Content: "hi"}, UserEntry{Content: "x"}, AssistantEntry{Content: "y"},
+	}, nil))
+	if !strings.Contains(out, "\n\n› x") || !strings.Contains(out, "x"+strings.Repeat(" ", 19)+"\n\n") {
+		t.Errorf("no blank rows around the message:\n%q", out)
 	}
 }

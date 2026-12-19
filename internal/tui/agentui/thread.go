@@ -68,10 +68,16 @@ func (r Renderer) RenderThread(entries []ThreadEntry, cache *renderCache) string
 }
 
 // gapBefore reports whether a blank row separates e from the entry before
-// it: a reply or a proposed command after the work that led to it, so the
+// it: around your messages, before a turn's closing line, and before a
+// reply or a proposed command that follows the work that led to it, so the
 // last lines of a tool's output don't read as the start of the answer.
 func gapBefore(prev, e ThreadEntry) bool {
+	if _, ok := prev.(UserEntry); ok {
+		return true
+	}
 	switch e.(type) {
+	case UserEntry, TurnEndEntry:
+		return true
 	case AssistantEntry, CommandEntry:
 		switch prev.(type) {
 		case ToolEntry, ThinkingEntry:
@@ -123,8 +129,30 @@ const threadGutter = 2
 // UserEntry is a message typed by the user.
 type UserEntry struct{ Content string }
 
+// It sits on a shaded band the width of the thread, wrapped to fit.
 func (e UserEntry) render(r Renderer) string {
-	return r.styles.UserSymbol.Render("› ") + hangingIndent(tty.VisibleControls(e.Content), 2)
+	text := tty.VisibleControls(e.Content)
+	band := r.styles.UserBand
+	if r.width > 0 {
+		text = lipgloss.Wrap(text, r.width, "")
+		band = band.Width(r.width + threadGutter)
+	}
+	lines := strings.Split(text, "\n")
+	for i, l := range lines {
+		prefix := "  "
+		if i == 0 {
+			prefix = r.styles.UserSymbol.Render("› ")
+		}
+		lines[i] = band.Render(prefix + l)
+	}
+	return strings.Join(lines, "\n")
+}
+
+// TurnEndEntry closes a finished turn with how long it took.
+type TurnEndEntry struct{ Took time.Duration }
+
+func (e TurnEndEntry) render(r Renderer) string {
+	return "  " + r.styles.ToolCall.Render(formatDuration(e.Took))
 }
 
 // AssistantEntry is text output from the model (direct or via the respond tool).

@@ -6,6 +6,9 @@ import "github.com/matteo-psnt/termwise/internal/history"
 func serializeThread(entries []ThreadEntry) []history.SerializedEntry {
 	out := make([]history.SerializedEntry, 0, len(entries))
 	for _, e := range entries {
+		if _, ok := e.(TurnEndEntry); ok {
+			continue // drawn for the live thread only
+		}
 		out = append(out, serializeEntry(e))
 	}
 	return out
