@@ -155,7 +155,6 @@ func newModel(cfg modelConfig) Model {
 		renderer:         newRenderer(cfg.hasDarkBg, theme.Get(cfg.themeName), 0),
 		renderCache:      &renderCache{},
 		streamIdx:        -1,
-		thinkIdx:         -1,
 		hasDarkBg:        cfg.hasDarkBg,
 		themeName:        cfg.themeName,
 		closeKey:         cfg.closeKey,

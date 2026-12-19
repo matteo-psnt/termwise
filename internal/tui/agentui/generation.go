@@ -127,7 +127,7 @@ func readEvents(ch <-chan agent.Event) tea.Cmd {
 func (m *Model) startRun(prompt string) tea.Cmd {
 	m.session.Configure(m.sessionConfig())
 	m.events = m.session.Run(m.ctx, prompt)
-	m.streamIdx, m.thinkIdx = -1, -1
+	m.streamIdx = -1
 	return tea.Batch(m.spin.Tick, m.wrapActiveGeneration(readEvents(m.events)))
 }
 
@@ -171,7 +171,6 @@ func (m *Model) finishGeneration() {
 	m.activeGeneration = 0
 	m.activity = ""
 	m.events = nil
-	m.foldThinking()
 	m.stopOpenTools()
 	m.streamIdx = -1
 }

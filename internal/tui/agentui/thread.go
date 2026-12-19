@@ -3,7 +3,6 @@ package agentui
 import (
 	"fmt"
 	"strings"
-	"time"
 
 	"charm.land/glamour/v2"
 	"charm.land/lipgloss/v2"
@@ -68,19 +67,18 @@ func (r Renderer) RenderThread(entries []ThreadEntry, cache *renderCache) string
 }
 
 // gapBefore reports whether a blank row separates e from the entry before
-// it: around your messages, before a turn's closing line, and before a
-// reply or a proposed command that follows the work that led to it, so the
-// last lines of a tool's output don't read as the start of the answer.
+// it: around your messages, between tool calls, and before a reply or a
+// proposed command that follows the work that led to it.
 func gapBefore(prev, e ThreadEntry) bool {
 	if _, ok := prev.(UserEntry); ok {
 		return true
 	}
 	switch e.(type) {
-	case UserEntry, TurnEndEntry:
+	case UserEntry, ToolEntry:
 		return true
 	case AssistantEntry, CommandEntry:
 		switch prev.(type) {
-		case ToolEntry, ThinkingEntry:
+		case ToolEntry:
 			return true
 		}
 	}
@@ -151,13 +149,6 @@ func (e UserEntry) render(r Renderer) string {
 	return strings.Join(lines, "\n")
 }
 
-// TurnEndEntry closes a finished turn with how long it took.
-type TurnEndEntry struct{ Took time.Duration }
-
-func (e TurnEndEntry) render(r Renderer) string {
-	return "  " + r.styles.ToolCall.Render(formatDuration(e.Took))
-}
-
 // AssistantEntry is text output from the model (direct or via the respond tool).
 type AssistantEntry struct{ Content string }
 
@@ -166,46 +157,14 @@ func (e AssistantEntry) render(r Renderer) string {
 	return "  " + hangingIndent(text, 2)
 }
 
-// ThinkingEntry is the model's reasoning. While it streams, its last two
-// lines show under "∴ Thinking"; once the model moves on it folds to
-// "∴ Thought for 4s". The text is kept for the saved session.
-type ThinkingEntry struct {
-	Content string
-	Done    bool
-	Took    time.Duration // zero for reasoning loaded from a saved session
-}
-
-func (e ThinkingEntry) render(r Renderer) string {
-	dim := r.styles.ActionHints
-	if e.Done {
-		if e.Took <= 0 {
-			return dim.Render("∴ Thought")
-		}
-		return dim.Render("∴ Thought for " + formatDuration(e.Took))
-	}
-	out := dim.Render("∴ Thinking")
-	text := strings.TrimSpace(tty.VisibleControls(e.Content))
-	if text == "" {
-		return out
-	}
-	if r.width > 0 {
-		text = lipgloss.Wrap(text, max(r.width-threadGutter, 10), "")
-	}
-	lines := strings.Split(text, "\n")
-	for _, l := range lines[max(len(lines)-maxThinkingLines, 0):] {
-		out += "\n  " + dim.Render(l)
-	}
-	return out
-}
-
-// ToolEntry is one tool call: a row that reads "◦ Reading path" while it
-// runs and "• Read path  37 lines" once it is done. A shell command keeps
-// the first few lines of its output under it, since they are often the
-// point; an error shows its first line in the error colour.
+// ToolEntry is one tool call, drawn as Claude Code does: the call, then
+// its result nested under a corner.
 //
-//   - Ran go test ./...
-//     ok  github.com/…/agentui  0.9s
-//     … +4 lines
+//	⏺ Bash(go test ./...)
+//	  ⎿  ok  github.com/…/agentui  0.9s
+//	     … +4 lines
+//
+// The mark is dim while the call runs, then green, or red on an error.
 type ToolEntry struct {
 	ID      string // the call's ID, so its result finds its row
 	Name    string // e.g. "bash"
@@ -217,78 +176,68 @@ type ToolEntry struct {
 	Stopped bool
 }
 
-// maxDisplayLines is how many lines of a shell command's output show, and
-// maxThinkingLines how many of the reasoning.
+// maxDisplayLines is how many lines of a shell command's output show.
+const maxDisplayLines = 3
+
 const (
-	maxDisplayLines  = 3
-	maxThinkingLines = 2
+	resultCorner = "  ⎿  "
+	resultIndent = "     "
 )
 
 func (e ToolEntry) render(r Renderer) string {
-	detail := firstLine(tty.VisibleControls(e.Detail))
+	mark := r.styles.ToolCall.Render("⏺ ")
+	switch {
+	case e.Done && e.IsError:
+		mark = r.styles.Error.Render("⏺ ")
+	case e.Done && !e.Stopped:
+		mark = r.styles.ToolDone.Render("⏺ ")
+	}
+	call := mark + lipgloss.NewStyle().Bold(true).Render(upperFirst(e.Name))
+	if detail := firstLine(tty.VisibleControls(e.Detail)); detail != "" {
+		call += "(" + detail + ")"
+	}
 	if !e.Done {
-		text := upperFirst(activityVerb(e.Name))
-		if detail != "" {
-			text += " " + detail
-		}
-		return r.styles.TWSymbol.Render("◦ ") + r.styles.ToolCall.Render(text)
+		return call
 	}
-	mark := r.styles.ToolDone.Render("• ")
-	if e.IsError {
-		mark = r.styles.Error.Render("• ")
-	}
-	row := mark + toolVerb(e.Name)
-	if detail != "" {
-		row += " " + detail
-	}
+	dim := r.styles.ToolOutput
 	if e.Stopped {
-		return row + "  " + r.styles.ToolCall.Render("stopped")
+		return call + "\n" + r.styles.ToolCall.Render(resultCorner) + dim.Render("Interrupted")
 	}
 	output := strings.TrimRight(tty.VisibleControls(e.Output), "\n")
-	if e.IsError && e.Name != "bash" {
-		if line := firstLine(strings.TrimPrefix(output, "error: ")); line != "" {
-			row += "\n  " + r.styles.Error.Render(line)
+	var lines []string
+	switch {
+	case e.Name == "bash":
+		if output == "" {
+			lines = []string{"(No output)"}
+			break
 		}
-		return row
-	}
-	if e.Name != "bash" {
+		lines = strings.Split(output, "\n")
+		if more := len(lines) - maxDisplayLines; more > 0 {
+			lines = append(lines[:maxDisplayLines], fmt.Sprintf("… +%d lines", more))
+		}
+	case e.IsError:
+		lines = []string{firstLine(strings.TrimPrefix(output, "error: "))}
+	default:
 		if sum := toolSummary(e.Name, output); sum != "" {
-			row += "  " + r.styles.ToolOutput.Render(sum)
+			lines = []string{sum}
 		}
-		return row
 	}
-	if output == "" {
-		return row + "  " + r.styles.ToolOutput.Render("no output")
+	if len(lines) == 0 {
+		return call
 	}
-	// A failing command's output is usually why it failed: show it, in red.
-	style := r.styles.ToolOutput
+	style := dim
 	if e.IsError {
 		style = r.styles.Error
 	}
-	lines := strings.Split(output, "\n")
-	for _, l := range lines[:min(len(lines), maxDisplayLines)] {
-		row += "\n  " + style.Render(l)
+	out := call
+	for i, l := range lines {
+		prefix := resultIndent
+		if i == 0 {
+			prefix = r.styles.ToolCall.Render(resultCorner)
+		}
+		out += "\n" + prefix + style.Render(l)
 	}
-	if more := len(lines) - maxDisplayLines; more > 0 {
-		row += "\n  " + r.styles.ToolCall.Render(fmt.Sprintf("… +%d lines", more))
-	}
-	return row
-}
-
-// toolVerb names a finished call in the past tense.
-func toolVerb(tool string) string {
-	switch tool {
-	case "read":
-		return "Read"
-	case "bash":
-		return "Ran"
-	case "grep":
-		return "Searched"
-	case "glob":
-		return "Listed"
-	default:
-		return upperFirst(tool)
-	}
+	return out
 }
 
 // toolSummary is the short outcome after a finished call: how much it read
@@ -306,20 +255,20 @@ func toolSummary(tool, output string) string {
 				n++
 			}
 		}
-		return plural(n, "line")
+		return "Read " + plural(n, "line")
 	case "grep", "glob":
 		first := lines[0]
 		switch {
 		case strings.HasPrefix(first, "No "):
-			return strings.ToLower(strings.TrimSuffix(strings.TrimSuffix(first, " found"), "."))
+			return strings.TrimSuffix(first, ".")
 		case strings.HasPrefix(first, "Found "):
-			return strings.TrimPrefix(first, "Found ")
+			return first
 		}
 		// Content mode: one line a match, then perhaps a total.
 		for _, l := range lines {
 			var n int
 			if _, err := fmt.Sscanf(strings.TrimSpace(l), "Found %d total", &n); err == nil {
-				return plural(n, "match")
+				return "Found " + plural(n, "match")
 			}
 		}
 		n := 0
@@ -328,7 +277,7 @@ func toolSummary(tool, output string) string {
 				n++
 			}
 		}
-		return plural(n, "match")
+		return "Found " + plural(n, "match")
 	}
 	return ""
 }

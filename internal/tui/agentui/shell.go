@@ -66,12 +66,9 @@ type shell struct {
 
 	// In-flight generation
 	events <-chan agent.Event // the running turn's events; nil when idle
-	// streamIdx and thinkIdx point at the thread entries the current text
-	// and thinking deltas are appended to; -1 when none is open.
+	// streamIdx points at the thread entry the current text deltas are
+	// appended to; -1 when none is open.
 	streamIdx int
-	thinkIdx  int
-	// thinkStart is when the reasoning at thinkIdx began, for "Thought for".
-	thinkStart time.Time
 	// queued holds prompts typed while a turn was running. They are sent,
 	// joined, as one prompt when the turn ends.
 	queued           []string

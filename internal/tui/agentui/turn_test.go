@@ -23,7 +23,7 @@ func withSession(t *testing.T, m Model) Model {
 	m.model = agenttest.New(agenttest.Step{Text: "ok"})
 	m.session = agent.NewSession(agent.SessionConfig{})
 	m.renderCache = &renderCache{}
-	m.streamIdx, m.thinkIdx = -1, -1
+	m.streamIdx = -1
 	if m.ctx == nil {
 		ctx, cancel := context.WithCancel(context.Background())
 		t.Cleanup(cancel)
