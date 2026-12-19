@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 )
 
@@ -36,6 +37,7 @@ func TestEveryChangeOfSizeNeedsCleaning(t *testing.T) {
 // before repainting the frame.
 func TestTheLastSettleErasesThenRepaints(t *testing.T) {
 	m := newEventTestModel(t)
+	m.tuiTopRow = 3
 	m.resize = resizeState{seq: 3, dirty: true}
 	if _, cmd := m.handleResizeSettled(resizeSettledMsg{seq: 2}); cmd != nil {
 		t.Error("a stale settle timer cleaned")
@@ -48,8 +50,12 @@ func TestTheLastSettleErasesThenRepaints(t *testing.T) {
 	if steps.Kind() != reflect.Slice || steps.Len() != 3 {
 		t.Fatalf("cmd = %T, want an erase, a clear and a repaint", cmd())
 	}
-	if raw, ok := steps.Index(0).Interface().(tea.Cmd)().(tea.RawMsg); !ok || raw.Msg != eraseScreen {
-		t.Errorf("first step = %#v, want the screen erase", steps.Index(0).Interface().(tea.Cmd)())
+	// The erase leaves the cursor on the frame's last row, counted from its
+	// anchor, so the repaint lands where the frame was and not where the
+	// terminal's re-wrapping pushed the cursor.
+	want := eraseScreen + ansi.CursorPosition(1, 3+lipgloss.Height(m.render()))
+	if raw, ok := steps.Index(0).Interface().(tea.Cmd)().(tea.RawMsg); !ok || raw.Msg != want {
+		t.Errorf("first step = %#v, want %q", steps.Index(0).Interface().(tea.Cmd)(), want)
 	}
 	if got := steps.Index(1).Interface().(tea.Cmd)(); got != tea.ClearScreen() {
 		t.Errorf("second step = %T, want a clear", got)

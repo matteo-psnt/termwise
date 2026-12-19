@@ -4,6 +4,7 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 )
 
@@ -14,12 +15,13 @@ import (
 // erases and redraws only the rows it thinks it owns, so copies of the
 // frame's top are left above it.
 //
-// Where those rows end up depends on the terminal, the space around the frame
-// and how the drag went, and the terminal's own report of where the frame
-// stands is unreliable after a change of height. So, as Gemini CLI does, once
-// the size has held for a moment we erase the whole visible screen and have
-// the renderer paint the frame again where it stands. Shell output still on
-// screen above the frame goes too; the scrollback is left alone.
+// The renderer also draws relative to the cursor, and the re-wrapping moves
+// the cursor: each narrowing would push the frame down by the rows its
+// wrapped lines gained, and nothing brings it back. So once the size has held
+// for a moment we erase the whole visible screen, put the cursor back where
+// the renderer believes it is, counted from the frame's anchor row, and have
+// the renderer paint the frame again. The frame stays where it was; shell
+// output still on screen above it goes, and the scrollback is left alone.
 
 // resizeSettle is how long the size must hold before the screen is cleaned:
 // a drag sends a burst of sizes, and cleaning at each one would race the
@@ -42,10 +44,9 @@ type resizeState struct {
 	flip bool
 }
 
-// eraseScreen erases every row on screen, leaving the cursor where it was so
-// the renderer's idea of its position stays true. It is not ESC[2J, which
-// some terminals carry out by moving the screen into the scrollback.
-const eraseScreen = ansi.SaveCursor + ansi.CursorHomePosition + ansi.EraseScreenBelow + ansi.RestoreCursor
+// eraseScreen erases every row on screen. It is not ESC[2J, which some
+// terminals carry out by moving the screen into the scrollback.
+const eraseScreen = ansi.CursorHomePosition + ansi.EraseScreenBelow
 
 // noteResize records a new size and starts (or restarts) the settle timer.
 // Call it before the model takes the new size.
@@ -60,14 +61,22 @@ func (m *Model) noteResize(width, height int) tea.Cmd {
 }
 
 // handleResizeSettled cleans the screen once the last size of a burst has
-// held: erase it all, then repaint the frame in full.
+// held: erase it all, then repaint the frame in full at its anchor row.
 func (m Model) handleResizeSettled(msg resizeSettledMsg) (tea.Model, tea.Cmd) {
 	if msg.seq != m.resize.seq || !m.resize.dirty {
 		return m, nil
 	}
 	m.resize.dirty = false
-	return m, tea.Sequence(tea.Raw(eraseScreen), tea.ClearScreen,
+	return m, tea.Sequence(tea.Raw(eraseScreen+m.rendererCursor()), tea.ClearScreen,
 		func() tea.Msg { return repaintMsg{} })
+}
+
+// rendererCursor moves the cursor to where the renderer left it: column 0 of
+// the frame's last row, the frame standing at its anchor row. The repaint
+// moves from there to the frame's top.
+func (m Model) rendererCursor() string {
+	last := m.tuiTopRow + lipgloss.Height(m.render()) - 1
+	return ansi.CursorPosition(1, last+1)
 }
 
 // viewSuffix is the invisible end of the view that makes a repaint differ
