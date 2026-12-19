@@ -35,8 +35,8 @@ func (m Model) inputRowHeight() int {
 		// The idle prompt is a textarea that grows with multi-line input.
 		return strings.Count(idleMode{}.renderInputRow(m, 0), "\n") + 1
 	case stateThinking, stateJudging:
-		// The status row, then the live input.
-		return strings.Count(idleMode{}.renderInputRow(m, 0), "\n") + 2
+		// The live input; the working line sits above the box.
+		return strings.Count(idleMode{}.renderInputRow(m, 0), "\n") + 1
 	}
 	return 1
 }
@@ -50,8 +50,9 @@ func (m Model) totalViewHeight() int {
 	return vpH + m.chromeHeight()
 }
 
-// chromeHeight is every row but the thread's: header, two separators, the
-// input area, and the status line or the dropdown in its place.
+// chromeHeight is every row but the thread's: header, the working line and
+// its queue, two separators, the input area, and the status line or the
+// dropdown in its place.
 func (m Model) chromeHeight() int {
 	bottomH := 1 // status line
 	if m.state == stateIdle {
@@ -59,7 +60,7 @@ func (m Model) chromeHeight() int {
 			bottomH = min(len(matches), slashDropdownMaxRows)
 		}
 	}
-	return 3 + m.inputRowHeight() + bottomH
+	return 3 + m.workingHeight() + m.inputRowHeight() + bottomH
 }
 
 // viewportDims calculates viewport dimensions from terminal size.
@@ -71,12 +72,10 @@ func (m Model) viewportDims() (width, height int) {
 		h = m.height
 	}
 	innerH := max(h-5, 3) // header(1) + sep(1) + input(1) + sep(1) + status(1)
-	// While a turn runs the input area holds the status row as well as the
-	// prompt, so the thread gives up a line rather than the header scrolling
-	// off the top.
-	if m.state == stateThinking || m.state == stateJudging {
-		innerH = max(innerH-1, 3)
-	}
+	// While a turn runs the working line and its queue sit above the input,
+	// so the thread gives up their rows rather than the header scrolling off
+	// the top.
+	innerH = max(innerH-m.workingHeight(), 3)
 	// A panel in the input area (a picker, a proposal) takes rows from the
 	// thread, so the frame never outgrows the screen: an inline frame taller
 	// than the terminal is redrawn in full on every tick.

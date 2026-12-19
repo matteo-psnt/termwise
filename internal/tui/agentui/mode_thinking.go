@@ -51,29 +51,69 @@ func (m Model) interruptTurn() (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
+// The input stays as it is when idle: the working line sits above it.
 func (thinkingMode) renderInputRow(m Model, vpW int) string {
+	return idleMode{}.renderInputRow(m, vpW)
+}
+
+// renderWorking draws what the running turn is doing, above the input box:
+//
+//	⠹ Reading scripts/deploy.sh · 5s · esc to stop
+//	  ↳ then check the staging job too  queued
+//
+// followed by a blank row. It is empty when no turn runs.
+func (m Model) renderWorking(w int) string {
+	if m.state != stateThinking && m.state != stateJudging {
+		return ""
+	}
+	dim := m.renderer.styles.ActionHints
 	spin := m.renderer.styles.Spinner.Render(m.spin.View())
 
-	label := "thinking..."
+	label := "Thinking"
 	switch {
 	case m.state == stateJudging:
-		label = "checking safety of " + m.pending.command
+		label = "Checking safety of " + m.pending.command
 	case m.activity != "":
-		label = m.activity
+		label = upperFirst(m.activity)
 	}
+	tail := " · esc to stop"
+	if elapsed := formatElapsed(m.turnStartedAt); elapsed != "" {
+		tail = " · " + elapsed + tail
+	}
+	// Keep the time and the hint: the label gives way.
+	room := max(w-lipgloss.Width(spin)-lipgloss.Width(tail)-3, 8)
+	rows := []string{" " + spin + " " + truncateLabel(firstLine(label), room) + dim.Render(tail)}
 
-	elapsed := m.renderer.styles.ActionHints.Render(formatElapsed(m.turnStartedAt))
-	queued := ""
-	if n := len(m.queued); n > 0 {
-		queued = m.renderer.styles.ActionHints.Render(fmt.Sprintf("  %d queued", n))
+	const mark, note = "↳ ", "  queued"
+	for _, q := range m.queued {
+		text := truncateLabel(firstLine(q), max(w-3-len(mark)-len(note), 8))
+		rows = append(rows, "   "+dim.Render(mark+text)+m.renderer.styles.HelpDesc.Faint(true).Render(note))
 	}
-	// Keep the elapsed counter from pushing the row past the viewport width.
-	room := max(vpW-lipgloss.Width(spin)-lipgloss.Width(elapsed)-lipgloss.Width(queued)-4, 8)
-	if lipgloss.Width(label) > room {
-		label = truncateLabel(label, room)
+	return strings.Join(rows, "\n") + "\n"
+}
+
+// workingHeight is the rows renderWorking takes.
+func (m Model) workingHeight() int {
+	if m.state != stateThinking && m.state != stateJudging {
+		return 0
 	}
-	status := " " + spin + " " + label + "  " + elapsed + queued
-	return status + "\n" + idleMode{}.renderInputRow(m, vpW)
+	return 2 + len(m.queued)
+}
+
+// firstLine is s up to its first newline, with "…" when more follows.
+func firstLine(s string) string {
+	if i := strings.IndexByte(s, '\n'); i >= 0 {
+		return s[:i] + "…"
+	}
+	return s
+}
+
+func upperFirst(s string) string {
+	r := []rune(s)
+	if len(r) == 0 {
+		return s
+	}
+	return strings.ToUpper(string(r[0])) + string(r[1:])
 }
 
 // formatElapsed reports how long the current turn has been running. It stays

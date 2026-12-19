@@ -109,7 +109,7 @@ func (m *Model) applyEvent(ev agent.Event) tea.Cmd {
 		e, _ := m.thread[m.streamIdx].(AssistantEntry)
 		e.Content += ev.Text
 		m.thread[m.streamIdx] = e
-		m.activity = ""
+		m.activity = "writing"
 	case agent.ThinkingDelta:
 		if m.thinkIdx < 0 {
 			m.appendThreadEntries(ThinkingEntry{})

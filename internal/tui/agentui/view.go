@@ -76,12 +76,11 @@ func (m Model) renderedView() string {
 			vp.GotoBottom()
 		}
 	}
-	return lipgloss.JoinVertical(lipgloss.Left,
-		m.renderHeader(m.width),
-		vp.View(),
-		inputSection,
-		bottom,
-	)
+	parts := []string{m.renderHeader(m.width), vp.View()}
+	if working := m.renderWorking(vpW); working != "" {
+		parts = append(parts, working) // its trailing newline is the blank row
+	}
+	return lipgloss.JoinVertical(lipgloss.Left, append(parts, inputSection, bottom)...)
 }
 
 // renderHeader renders the top title line. The title is rendered in accent

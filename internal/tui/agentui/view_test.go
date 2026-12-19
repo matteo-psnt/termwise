@@ -69,3 +69,41 @@ func TestPickerFrameFitsTheTerminal(t *testing.T) {
 		}
 	}
 }
+
+// The working line and each queued message sit above the input box; the
+// thread gives up their rows so the frame keeps its size.
+func TestWorkingLineSitsAboveTheInputAndTheFrameFits(t *testing.T) {
+	for _, height := range []int{20, 30, 50} {
+		m := newEventTestModel(t)
+		m.ready = true
+		m.width, m.height = 80, height
+		m.state = stateThinking
+		m.activity = "reading scripts/deploy.sh"
+		m.queued = []string{"then check staging", "and the\nlogs"}
+		lines := strings.Split(m.render(), "\n")
+		if got, want := len(lines), m.totalViewHeight(); got != want {
+			t.Errorf("height %d: frame is %d lines, totalViewHeight says %d", height, got, want)
+		}
+		if len(lines) > min(height, popupHeight) {
+			t.Errorf("height %d: frame is %d lines", height, len(lines))
+		}
+		status, firstSep := -1, -1
+		for i, l := range lines {
+			plain := stripANSI(l)
+			if strings.Contains(plain, "Reading scripts/deploy.sh") {
+				status = i
+			}
+			if firstSep < 0 && i > 0 && strings.HasPrefix(plain, "───") {
+				firstSep = i
+			}
+		}
+		if status < 0 || firstSep < 0 || status > firstSep {
+			t.Fatalf("height %d: working line at row %d, input box from row %d\n%s", height, status, firstSep, stripANSI(m.render()))
+		}
+		for i, want := range []string{"↳ then check staging", "↳ and the…"} {
+			if got := stripANSI(lines[status+1+i]); !strings.Contains(got, want) {
+				t.Errorf("height %d: queued row %d = %q, want %q", height, i, got, want)
+			}
+		}
+	}
+}
