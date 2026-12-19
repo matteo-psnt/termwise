@@ -36,6 +36,7 @@ type model struct {
 	at      int
 	screen  screen
 	started time.Time
+	ind     int // design E's indicator set
 }
 
 // Run opens the gallery full screen.
@@ -76,6 +77,9 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case "1", "2", "3":
 			m.screen = screen(msg.String()[0] - '1')
 			m.started = time.Now()
+		case "i":
+			m.ind = (m.ind + 1) % len(indicatorSets)
+			m.k.ind = indicatorSets[m.ind]
 		case "tab":
 			m.screen = (m.screen + 1) % 3
 			m.started = time.Now()
@@ -99,8 +103,12 @@ func (m model) View() tea.View {
 		}
 		tabs = append(tabs, label)
 	}
-	caption := m.k.acc(d.key+" · "+d.name) + "   " + strings.Join(tabs, "  ") +
-		m.k.faint("   ←/→ design · tab screen · q quit")
+	name := d.key + " · " + d.name
+	if d.key == "E" {
+		name += " · marks: " + m.k.ind.name
+	}
+	caption := m.k.acc(name) + "   " + strings.Join(tabs, "  ") +
+		m.k.faint("   ←/→ design · tab screen · i marks · q quit")
 	w := min(m.w, 100)
 	h := min(m.h-2, 30)
 	body := d.draw(m.k, m.screen, w, h)

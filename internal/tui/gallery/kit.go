@@ -20,6 +20,7 @@ type kit struct {
 	band                         color.Color // a faint shade for user turns
 	p                            theme.Palette
 	t                            time.Duration // time on the working screen
+	ind                          indicators    // design E's marks
 }
 
 func newKit(dark bool, p theme.Palette) kit {
@@ -29,6 +30,7 @@ func newKit(dark bool, p theme.Palette) kit {
 		dark: dark, p: p,
 		accent: res(p.Accent), border: res(p.Border), muted: res(p.Muted), ok: res(p.Success), e: res(p.Error),
 		band: ld(lipgloss.Color("254"), lipgloss.Color("236")),
+		ind:  indicatorSets[0],
 	}
 }
 
@@ -48,8 +50,11 @@ func (k kit) shaded(s string, w int) string {
 
 // spin is the spinner frame for the current moment.
 func (k kit) spin() string {
-	frames := []string{"⣾", "⣽", "⣻", "⢿", "⡿", "⣟", "⣯", "⣷"}
-	return frames[int(k.t/(100*time.Millisecond))%len(frames)]
+	frames, every := []string{"⣾", "⣽", "⣻", "⢿", "⡿", "⣟", "⣯", "⣷"}, 100*time.Millisecond
+	if k.ind.spin != nil {
+		frames, every = k.ind.spin, k.ind.every
+	}
+	return frames[int(k.t/every)%len(frames)]
 }
 
 // secs is how long the turn on the working screen has been running.
