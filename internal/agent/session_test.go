@@ -487,3 +487,36 @@ func TestRunCancelKeepsWhatRan(t *testing.T) {
 		}
 	})
 }
+
+func TestRunReportsAReplyThatDidNotFinish(t *testing.T) {
+	for reason, want := range map[fantasy.FinishReason]error{
+		fantasy.FinishReasonLength:        errTruncated,
+		fantasy.FinishReasonContentFilter: errRefused,
+	} {
+		t.Run(string(reason), func(t *testing.T) {
+			m := agenttest.New(
+				agenttest.Step{
+					Text:      "Let me",
+					ToolCalls: []agenttest.ToolCall{{ID: "1", Name: "read", Input: `{"path":"/et`}},
+					Finish:    reason,
+				},
+				agenttest.Step{Text: "hello"},
+			)
+			s := newTestSession(m, tools.HeadlessDefs)
+			evs := collect(t, s.Run(context.Background(), "hi"), nil, nil)
+			if f, ok := lastEvent(t, evs).(Failed); !ok || !errors.Is(f.Err, want) {
+				t.Errorf("last = %#v, want Failed with %v", lastEvent(t, evs), want)
+			}
+
+			// The next message must not carry a call without a result.
+			collect(t, s.Run(context.Background(), "go on"), nil, nil)
+			for _, msg := range m.Calls()[1].Prompt {
+				for _, p := range msg.Content {
+					if _, ok := fantasy.AsMessagePart[fantasy.ToolCallPart](p); ok {
+						t.Errorf("unanswered tool call sent: %#v", p)
+					}
+				}
+			}
+		})
+	}
+}

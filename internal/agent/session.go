@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 
@@ -17,6 +18,8 @@ const interruptedNote = "[The user interrupted this request. Do not continue it 
 
 // ranNote introduces the commands an unfinished step had already run.
 const ranNote = "[These commands had already run:]"
+
+var errRefused = errors.New("the model declined this request")
 
 // SessionConfig is everything a Session needs to talk to a model.
 type SessionConfig struct {
@@ -184,7 +187,7 @@ func (s *Session) run(ctx context.Context, prompt string, ch chan<- Event) {
 			u := step.Usage
 			used := int(u.InputTokens + u.CacheReadTokens + u.CacheCreationTokens)
 			s.mu.Lock()
-			s.history = append(s.history, step.Messages...)
+			s.history = append(s.history, answeredOnly(step)...)
 			s.history = dropOldToolOutput(s.history, 0, 0, dropped)
 			s.lastContext = used
 			s.mu.Unlock()
@@ -230,9 +233,38 @@ func (s *Session) run(ctx context.Context, prompt string, ch chan<- Event) {
 			emit(Failed{Err: fmt.Errorf("stopped after %d steps: the model was still calling tools", cfg.MaxSteps)})
 			return
 		}
+		switch last.FinishReason {
+		case fantasy.FinishReasonLength:
+			emit(Failed{Err: errTruncated})
+			return
+		case fantasy.FinishReasonContentFilter:
+			emit(Failed{Err: errRefused})
+			return
+		}
 		done.Text = last.Content.Text()
 	}
 	emit(done)
+}
+
+// answeredOnly returns a step's messages without the tool calls that never
+// ran: a reply that is cut off keeps its calls, and providers reject a history
+// with a call that has no result.
+func answeredOnly(step fantasy.StepResult) []fantasy.Message {
+	answered := map[string]bool{}
+	for _, r := range step.Content.ToolResults() {
+		answered[r.ToolCallID] = true
+	}
+	var out []fantasy.Message
+	for _, msg := range step.Messages {
+		msg.Content = slices.DeleteFunc(slices.Clone(msg.Content), func(p fantasy.MessagePart) bool {
+			tc, ok := fantasy.AsMessagePart[fantasy.ToolCallPart](p)
+			return ok && !answered[tc.ToolCallID]
+		})
+		if len(msg.Content) > 0 {
+			out = append(out, msg)
+		}
+	}
+	return out
 }
 
 func (s *Session) contextSize() int {
