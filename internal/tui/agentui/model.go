@@ -466,12 +466,9 @@ func (m *Model) applyModel(providerName, modelID string) error {
 	if m.cfgPath == "" {
 		return fmt.Errorf("no config path available to resolve auth for %q", providerName)
 	}
-	cfg, exists, err := config.LoadConfig(m.cfgPath)
+	cfg, _, err := config.LoadEffective(m.cfgPath)
 	if err != nil {
 		return fmt.Errorf("loading config: %w", err)
-	}
-	if !exists {
-		return fmt.Errorf("config file not found")
 	}
 	pc, ok := cfg.Providers[providerName]
 	if !ok {

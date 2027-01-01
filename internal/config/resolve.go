@@ -30,6 +30,20 @@ type ResolvedConfig struct {
 type ResolvedAuth struct {
 	APIKey  string
 	BaseURL string
+	// Fallback is set when the configured auth method failed and the key came
+	// from the provider's usual environment variable instead.
+	Fallback *AuthFallback
+}
+
+// AuthFallback says which variable stood in for the configured auth method,
+// and why that one failed.
+type AuthFallback struct {
+	EnvVar string
+	Err    error
+}
+
+func (f AuthFallback) String() string {
+	return fmt.Sprintf("%s — using $%s instead", f.Err, f.EnvVar)
 }
 
 // Resolve derives a ResolvedConfig from a FileConfig.
@@ -62,19 +76,27 @@ func Resolve(cfg FileConfig) (ResolvedConfig, error) {
 	}, nil
 }
 
+// LoadEffective loads the config the runtime uses: the file at path or, when
+// there is none, the defaults for an API key in the environment. exists
+// reports whether there is a file. With neither, the error says to set up.
+func LoadEffective(path string) (cfg FileConfig, exists bool, err error) {
+	cfg, exists, err = LoadConfig(path)
+	if err != nil || exists {
+		return cfg, exists, err
+	}
+	cfg, ok := ZeroConfigDefaults()
+	if !ok {
+		return FileConfig{}, false, fmt.Errorf("no configuration found — run `%s config` to set up", cliname.Name())
+	}
+	return cfg, false, nil
+}
+
 // LoadAndResolve loads, validates, and resolves the config at path, returning
 // both the raw FileConfig (for settings access) and the resolved runtime config.
 func LoadAndResolve(path string) (FileConfig, ResolvedConfig, error) {
-	cfg, exists, err := LoadConfig(path)
+	cfg, _, err := LoadEffective(path)
 	if err != nil {
 		return FileConfig{}, ResolvedConfig{}, err
-	}
-	if !exists {
-		var ok bool
-		cfg, ok = ZeroConfigDefaults()
-		if !ok {
-			return FileConfig{}, ResolvedConfig{}, fmt.Errorf("no configuration found — run `%s config` to set up", cliname.Name())
-		}
 	}
 	if err := ValidateForRuntime(cfg); err != nil {
 		return FileConfig{}, ResolvedConfig{}, err
@@ -131,7 +153,7 @@ func ResolveAuth(name string, pc ProviderConfig) (ResolvedAuth, error) {
 	if err != nil {
 		if fb := DefaultEnvVar(name); fb != "" {
 			if v := os.Getenv(fb); v != "" {
-				return ResolvedAuth{APIKey: v, BaseURL: pc.BaseURL}, nil
+				return ResolvedAuth{APIKey: v, BaseURL: pc.BaseURL, Fallback: &AuthFallback{EnvVar: fb, Err: err}}, nil
 			}
 		}
 		return ResolvedAuth{}, err
@@ -200,8 +222,8 @@ func StoreKeychain(providerName, apiKey string) error {
 	return keyring.Set("termwise", DefaultKeychainEntry(providerName), apiKey)
 }
 
-// ListProviderModels returns the models available for the given provider config.
-// Used by the config UI / wizard to populate model pickers before saving.
+// ListProviderModels returns the models available for the given provider
+// config, from the cache when it can. For pickers.
 func ListProviderModels(ctx context.Context, name string, pc ProviderConfig) ([]provider.Model, error) {
 	auth, err := ResolveAuth(name, pc)
 	if err != nil {
@@ -209,23 +231,17 @@ func ListProviderModels(ctx context.Context, name string, pc ProviderConfig) ([]
 	}
 	desc := modelCacheDescriptorFor(name, auth)
 	return defaultProviderModelsCache.getOrFetch(ctx, desc, func(ctx context.Context) ([]provider.Model, error) {
-		return provider.ListModels(ctx, name, provider.Config{
-			APIKey:  auth.APIKey,
-			Model:   pc.Model,
-			BaseURL: auth.BaseURL,
-		})
+		return FetchProviderModels(ctx, name, pc.Model, auth)
 	})
 }
 
-// CheckProviderConnectivity verifies that the provider is reachable and returns
-// at least one model. Returns nil on success.
-func CheckProviderConnectivity(ctx context.Context, name string, pc ProviderConfig) error {
-	ms, err := ListProviderModels(ctx, name, pc)
-	if err != nil {
-		return err
+// FetchProviderModels asks the provider for its models, skipping the cache,
+// which would vouch for a server that is gone or a key since revoked. An
+// empty list is an error.
+func FetchProviderModels(ctx context.Context, name, model string, auth ResolvedAuth) ([]provider.Model, error) {
+	models, err := provider.ListModels(ctx, name, provider.Config{APIKey: auth.APIKey, Model: model, BaseURL: auth.BaseURL})
+	if err == nil && len(models) == 0 {
+		err = fmt.Errorf("no models returned by %s", name)
 	}
-	if len(ms) == 0 {
-		return fmt.Errorf("no models returned by %s", name)
-	}
-	return nil
+	return models, err
 }

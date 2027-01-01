@@ -234,8 +234,8 @@ func openProgram(cfg openProgramConfig) (string, error) {
 	var effort string
 	var configDir string
 	if cfg.cfgPath != "" {
-		cfgFile, exists, err := config.LoadConfig(cfg.cfgPath)
-		if err == nil && exists {
+		cfgFile, _, err := config.LoadEffective(cfg.cfgPath)
+		if err == nil {
 			themeName = theme.Normalize(cfgFile.Settings.Theme)
 			llmJudge = config.ResolveBoolSetting(cfgFile, "llm_judge")
 			closeKey = cfgFile.Settings.Keybinding

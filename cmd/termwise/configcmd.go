@@ -7,12 +7,11 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
-	"slices"
 	"sort"
-	"strings"
 	"text/tabwriter"
 	"time"
 
+	"github.com/charmbracelet/x/ansi"
 	"github.com/spf13/cobra"
 
 	"github.com/matteo-psnt/termwise/internal/cliname"
@@ -80,14 +79,15 @@ var configShowCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		cfg, exists, err := config.LoadConfig(cfgPath)
+		cfg, exists, err := config.LoadEffective(cfgPath)
+		if err != nil && exists {
+			return fmt.Errorf("%w\n  %s", err, repairHint())
+		}
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "Warning: %s\n  Run `%s config --edit` to repair the file.\n", err, cliname.Name())
-			return nil
+			return err
 		}
 		if !exists {
-			fmt.Fprintf(os.Stderr, "No configuration file — run `%s config` to set up.\n", cliname.Name())
-			return nil
+			fmt.Fprintf(os.Stderr, "No configuration file — using $%s.\n", cfg.Providers[cfg.SelectedProvider].EnvVar)
 		}
 		if asJSON {
 			return printShowJSON(cfgPath, cfg)
@@ -133,7 +133,7 @@ var configModelListCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		cfg, _, err := config.LoadConfig(cfgPath)
+		cfg, _, err := config.LoadEffective(cfgPath)
 		if err != nil {
 			return err
 		}
@@ -151,12 +151,12 @@ var configModelListCmd = &cobra.Command{
 			return fmt.Errorf("provider %q is not configured — run `%s config` to set it up", name, cliname.Name())
 		}
 
-		fmt.Fprintf(os.Stderr, "Fetching models for %s...", name)
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
 
+		clearStatus := showStatus("Fetching models for " + name + "...")
 		models, err := config.ListProviderModels(ctx, name, pc)
-		fmt.Fprintf(os.Stderr, "\r\033[K")
+		clearStatus()
 		if err != nil {
 			return fmt.Errorf("listing models: %w", err)
 		}
@@ -184,9 +184,9 @@ var configModelSetCmd = &cobra.Command{
 			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 			defer cancel()
 
-			fmt.Fprintf(os.Stderr, "Validating model...")
-			models, err := config.ListProviderModels(ctx, name, pc)
-			fmt.Fprintf(os.Stderr, "\r\033[K")
+			clearStatus := showStatus("Validating model...")
+			models, _, err := fetchModels(ctx, name, pc)
+			clearStatus()
 			if err != nil {
 				fmt.Fprintf(os.Stderr, "Warning: could not validate model for %s — saved anyway\n", name)
 				return nil
@@ -263,7 +263,7 @@ var configTestCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		cfg, _, err := config.LoadConfig(cfgPath)
+		cfg, _, err := config.LoadEffective(cfgPath)
 		if err != nil {
 			return err
 		}
@@ -276,15 +276,18 @@ var configTestCmd = &cobra.Command{
 			return fmt.Errorf("provider %q has no config block — run `%s config` to set it up", name, cliname.Name())
 		}
 
-		fmt.Fprintf(os.Stderr, "Testing %s...", name)
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
 
-		if err := config.CheckProviderConnectivity(ctx, name, pc); err != nil {
-			fmt.Fprintf(os.Stderr, "\r\033[K")
+		clearStatus := showStatus("Testing " + name + "...")
+		_, auth, err := fetchModels(ctx, name, pc)
+		clearStatus()
+		if auth.Fallback != nil {
+			fmt.Fprintf(os.Stderr, "%s: warning: %s\n", cliname.Name(), auth.Fallback)
+		}
+		if err != nil {
 			return fmt.Errorf("connection failed: %w", err)
 		}
-		fmt.Fprintf(os.Stderr, "\r\033[K")
 		fmt.Printf("✓ %s is reachable\n", name)
 		return nil
 	},
@@ -296,7 +299,7 @@ var configTestCmd = &cobra.Command{
 
 var configDoctorCmd = &cobra.Command{
 	Use:          "doctor",
-	Short:        "Report configuration issues",
+	Short:        "Check the configuration and the connection",
 	SilenceUsage: true,
 	RunE: func(_ *cobra.Command, _ []string) error {
 		cfgPath, err := config.DefaultConfigPath()
@@ -331,17 +334,42 @@ var configRemoveCmd = &cobra.Command{
 // Helpers
 // ---------------------------------------------------------------------------
 
-// mutateConfig loads the config, applies fn, and saves atomically.
-// A parse error is wrapped with a recovery hint so the user knows how to fix
+// showStatus shows msg on stderr until the returned func clears it. Anywhere
+// but a terminal it does nothing: a log would keep the message and raw escape
+// codes.
+func showStatus(msg string) (clearStatus func()) {
+	if !tty.IsTerminal(os.Stderr) {
+		return func() {}
+	}
+	fmt.Fprint(os.Stderr, msg)
+	return func() { fmt.Fprint(os.Stderr, "\r\033[K") }
+}
+
+// fetchModels asks the provider for its models, and returns the auth it used.
+func fetchModels(ctx context.Context, name string, pc config.ProviderConfig) ([]provider.Model, config.ResolvedAuth, error) {
+	auth, err := config.ResolveAuth(name, pc)
+	if err != nil {
+		return nil, auth, err
+	}
+	models, err := config.FetchProviderModels(ctx, name, pc.Model, auth)
+	return models, auth, err
+}
+
+// mutateConfig loads the config, applies fn, and saves atomically. With no
+// file it starts from the provider an API key in the environment gives, if
+// any, so the new file does not hide it. A parse error is wrapped with a recovery hint so the user knows how to fix
 // the file before retrying.
 func mutateConfig(fn func(*config.FileConfig) error) error {
 	cfgPath, err := config.DefaultConfigPath()
 	if err != nil {
 		return err
 	}
-	cfg, _, err := config.LoadConfig(cfgPath)
+	cfg, exists, err := config.LoadConfig(cfgPath)
 	if err != nil {
 		return fmt.Errorf("%w\n  Config file is invalid — run `%s config --edit` to repair it", err, cliname.Name())
+	}
+	if !exists {
+		cfg, _ = config.ZeroConfigDefaults()
 	}
 	if err := fn(&cfg); err != nil {
 		return err
@@ -444,97 +472,6 @@ func sortedProviderNames(cfg config.FileConfig) []string {
 	return append(names, rest...)
 }
 
-// runDoctor prints a per-check diagnostic report and returns true if all pass.
-func runDoctor(cfgPath string) bool {
-	allOk := true
-	pass := func(msg string) { fmt.Printf("  ✓ %s\n", msg) }
-	fail := func(msg string) { fmt.Printf("  ✗ %s\n", msg); allOk = false }
-
-	fmt.Printf("Config: %s\n\n", cfgPath)
-
-	cfg, exists, parseErr := config.LoadConfig(cfgPath)
-	if parseErr != nil {
-		fail("File: " + parseErr.Error())
-		fmt.Printf("    → Run `%s config --edit` to repair\n", cliname.Name())
-		return false
-	}
-	if !exists {
-		fail("File: not found")
-		fmt.Printf("    → Run `%s config` to create it\n", cliname.Name())
-		return false
-	}
-	pass("File: exists and valid TOML")
-
-	// selected_provider set and known.
-	if cfg.SelectedProvider == "" {
-		fail("selected_provider: not set")
-		fmt.Printf("    → Run `%s config use <provider>`\n", cliname.Name())
-		return false
-	}
-	knownNames := config.ProviderNames()
-	known := slices.Contains(knownNames, cfg.SelectedProvider)
-	if known {
-		pass("selected_provider: " + cfg.SelectedProvider)
-	} else {
-		fail("selected_provider: " + cfg.SelectedProvider + " (not a known provider)")
-		fmt.Printf("    → Supported: %s\n", strings.Join(knownNames, ", "))
-	}
-
-	// Provider block.
-	pc, hasBlock := cfg.Providers[cfg.SelectedProvider]
-	if !hasBlock {
-		fail("[providers." + cfg.SelectedProvider + "]: no config block")
-		fmt.Printf("    → Run `%s config` to configure it\n", cliname.Name())
-		return allOk
-	}
-	pass("[providers." + cfg.SelectedProvider + "]: block found")
-
-	// Model.
-	if pc.Model != "" {
-		pass("Model: " + pc.Model)
-	} else {
-		fail("Model: not set")
-		fmt.Println("    → Run: tw config model set <model>")
-	}
-
-	// Auth credentials.
-	if provider.HasNoAuth(cfg.SelectedProvider) {
-		pass("Auth: not required")
-	} else {
-		authDesc := authSummary(cfg.SelectedProvider, pc)
-		_, authErr := config.ResolveAuth(cfg.SelectedProvider, pc)
-		if authErr == nil {
-			pass("Auth: " + authDesc + " — key resolved")
-		} else {
-			fail("Auth: " + authDesc + " — " + authErr.Error())
-		}
-	}
-
-	// Settings — validated through the central registry so each SettingDef owns its rules.
-	for _, def := range config.Settings {
-		val := def.Get(cfg)
-		display := def.Resolve(cfg)
-		label := def.Label
-		if def.Validate != nil {
-			if err := def.Validate(val); err != nil {
-				fail(label + ": " + err.Error())
-				continue
-			}
-		}
-		if val == "" {
-			pass(label + ": " + display + " (default)")
-		} else {
-			pass(label + ": " + display)
-		}
-	}
-
-	fmt.Println()
-	if allOk {
-		fmt.Println("All checks passed.")
-	}
-	return allOk
-}
-
 // showJSON is the JSON representation of the full effective configuration.
 type showJSON struct {
 	ConfigPath       string                      `json:"config_path"`
@@ -624,10 +561,7 @@ func authSummary(providerName string, pc config.ProviderConfig) string {
 		if v == "" {
 			return "cmd (not set)"
 		}
-		if len(v) > 40 {
-			v = v[:37] + "..."
-		}
-		return "cmd (" + v + ")"
+		return "cmd (" + ansi.Truncate(v, 40, "...") + ")"
 	case "keychain":
 		v := pc.KeychainEntry
 		if v == "" {
@@ -641,7 +575,6 @@ func authSummary(providerName string, pc config.ProviderConfig) string {
 	}
 }
 
-// editConfig opens the config file in $EDITOR.
 // interactive reports whether a person is at the terminal to answer a
 // prompt or work an editor.
 func interactive() bool {
@@ -652,6 +585,7 @@ func repairHint() string {
 	return fmt.Sprintf("Run `%s config --edit` to repair it", cliname.Name())
 }
 
+// editConfig opens the config file in $EDITOR.
 func editConfig() error {
 	cfgPath, err := config.DefaultConfigPath()
 	if err != nil {

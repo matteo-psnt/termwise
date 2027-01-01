@@ -48,27 +48,17 @@ func typedKey(method, inputVal string) string {
 	return strings.TrimSpace(inputVal)
 }
 
-// checkAuth lists the models the provider serves with pc, using newKey, one
-// not in the keychain yet, when there is one. The model cache is skipped: it
-// would vouch for a key that has since been revoked.
+// checkAuth asks the provider for its models with pc, using newKey, one not
+// in the keychain yet, when there is one.
 func checkAuth(ctx context.Context, providerName string, pc config.ProviderConfig, newKey string) ([]provider.Model, error) {
-	key := newKey
-	if key == "" {
-		auth, err := config.ResolveAuth(providerName, pc)
-		if err != nil {
+	auth := config.ResolvedAuth{APIKey: newKey, BaseURL: pc.BaseURL}
+	if newKey == "" {
+		var err error
+		if auth, err = config.ResolveAuth(providerName, pc); err != nil {
 			return nil, err
 		}
-		key = auth.APIKey
 	}
-
-	models, err := provider.ListModels(ctx, providerName, provider.Config{APIKey: key, Model: pc.Model, BaseURL: pc.BaseURL})
-	if err != nil {
-		return nil, err
-	}
-	if len(models) == 0 {
-		return nil, fmt.Errorf("no models returned by %s", providerName)
-	}
-	return models, nil
+	return config.FetchProviderModels(ctx, providerName, pc.Model, auth)
 }
 
 // listModels is the editor's model list: cached, unless newKey is set.
