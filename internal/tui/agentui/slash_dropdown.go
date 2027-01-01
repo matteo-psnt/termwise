@@ -2,13 +2,6 @@ package agentui
 
 import tea "charm.land/bubbletea/v2"
 
-// openSlashPicker activates the slash-picker sub-TUI for the given command.
-func (m Model) openSlashPicker(p slashPicker) (tea.Model, tea.Cmd) {
-	m.slashPicker = &p
-	m.state = stateSlashPicker
-	return m, nil
-}
-
 // updateInputAndResetCompletions forwards the key to the textinput, and clears
 // the transient state of both completion dropdowns (cursor + dismissed flag)
 // whenever the input value changes.

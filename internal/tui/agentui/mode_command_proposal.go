@@ -123,3 +123,22 @@ func (m Model) commandLines(cmd string, w int) []string {
 func (commandProposalMode) helpBindings(_ Model) []binding {
 	return commandProposalKeys.help()
 }
+
+func (m *Model) setShellCommand(content string) {
+	m.shellCommand = strings.TrimSpace(content)
+}
+
+func (m *Model) clearShellCommand() {
+	m.shellCommand = ""
+}
+
+func (m Model) exitShellCommand() string {
+	return m.shellCommand
+}
+
+func (m Model) dismissCommandProposal() (tea.Model, tea.Cmd) {
+	m.clearShellCommand()
+	m.state = stateIdle
+	m.refreshViewport()
+	return m, m.startSuggestion()
+}

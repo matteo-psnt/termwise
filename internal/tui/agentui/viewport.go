@@ -112,3 +112,19 @@ func (m Model) emptyStateHint() string {
 	}
 	return "\n" + where + "\n\n  " + faint.Render("/ commands   @ add a file   ↑ history")
 }
+
+// clampAnchor enforces tuiTopRow + totalViewHeight() <= m.height. When state
+// inflates the rendered height past what fits below the current anchor, the
+// terminal scrolls and tuiTopRow moves up to track that.
+func (m Model) clampAnchor() Model {
+	if m.height <= 0 {
+		return m
+	}
+	totalH := m.totalViewHeight()
+	maxTop := max(m.height-totalH, 0)
+	if m.tuiTopRow > maxTop {
+		m.tuiTopRow = maxTop
+	}
+	m.tuiTopRow = max(m.tuiTopRow, 0)
+	return m
+}

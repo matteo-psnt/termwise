@@ -119,3 +119,10 @@ func (histSearchMode) renderInputRow(m Model, _ int) string {
 func (histSearchMode) helpBindings(m Model) []binding {
 	return idleMode{}.helpBindings(m)
 }
+
+// histSearchState holds the state for Ctrl+R reverse search.
+type histSearchState struct {
+	query   string
+	matches []string
+	idx     int
+}

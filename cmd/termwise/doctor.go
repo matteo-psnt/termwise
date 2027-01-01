@@ -3,9 +3,12 @@ package main
 import (
 	"context"
 	"fmt"
+	"os"
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/spf13/cobra"
 
 	"github.com/matteo-psnt/termwise/internal/cliname"
 	"github.com/matteo-psnt/termwise/internal/config"
@@ -113,4 +116,20 @@ func runDoctor(cfgPath string) bool {
 		fmt.Println("All checks passed.")
 	}
 	return allOk
+}
+
+var configDoctorCmd = &cobra.Command{
+	Use:          "doctor",
+	Short:        "Check the configuration and the connection",
+	SilenceUsage: true,
+	RunE: func(_ *cobra.Command, _ []string) error {
+		cfgPath, err := config.DefaultConfigPath()
+		if err != nil {
+			return err
+		}
+		if !runDoctor(cfgPath) {
+			os.Exit(1)
+		}
+		return nil
+	},
 }

@@ -29,3 +29,21 @@ var (
 	_ mode = configEditorMode{}
 	_ mode = histSearchMode{}
 )
+
+// modes maps each TUI state to the mode that owns key handling for it.
+// Lookups return nil for unknown states (defensive — every defined state
+// has an entry).
+var modes = map[tuiState]mode{
+	stateIdle:                idleMode{},
+	stateThinking:            thinkingMode{},
+	stateJudging:             thinkingMode{},
+	stateApproval:            approvalMode{},
+	stateCommandProposal:     commandProposalMode{},
+	stateCommandProposalEdit: commandProposalEditMode{},
+	stateAskPicker:           askPickerMode{},
+	stateSlashPicker:         slashPickerMode{},
+	stateConfigEditor:        configEditorMode{},
+	stateHistSearch:          histSearchMode{},
+}
+
+func modeFor(s tuiState) mode { return modes[s] }
