@@ -173,3 +173,19 @@ func TestFormatTokensGroupsEveryThreeDigits(t *testing.T) {
 		}
 	}
 }
+
+func TestKeyTheShellNeedsIsRefused(t *testing.T) {
+	m := newSettingsModel(t)
+	m = m.openConfigEditor()
+	def, _ := config.FindSetting("keybinding")
+	m = openConfigValuePicker(m, def)
+	m = send(t, m, tea.KeyPressMsg{Code: 'd', Mod: tea.ModCtrl})
+	if !m.capturingKey() || m.configEditor.refused != "Ctrl+D closes the shell" {
+		t.Fatalf("Ctrl+D should be refused: capturing=%v reason=%q", m.capturingKey(), m.configEditor.refused)
+	}
+	m = send(t, m, tea.KeyPressMsg{Code: 'g', Mod: tea.ModCtrl})
+	cfg, _, err := config.LoadConfig(m.cfgPath)
+	if err != nil || def.Resolve(cfg) != "^G" {
+		t.Errorf("saved %q, err %v, want ^G", def.Resolve(cfg), err)
+	}
+}

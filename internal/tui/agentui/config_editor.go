@@ -32,6 +32,7 @@ type configEditor struct {
 	setting     config.SettingDef
 	valuePicker *slashPicker
 	original    string
+	refused     string // why the last key pressed can't be bound
 }
 
 // capturingKey reports whether the next key is the one to bind, not a command.
