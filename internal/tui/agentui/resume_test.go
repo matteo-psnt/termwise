@@ -3,6 +3,7 @@ package agentui
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -167,5 +168,21 @@ func TestResumeFromAnotherTerminalSavesUnderThisOne(t *testing.T) {
 	continueAndSave(resume(""))
 	if s, ok := store.Latest(false); !ok || s.ID != "other" || len(s.Messages) != 1 {
 		t.Errorf("latest = %+v, want the other terminal's session unchanged", s)
+	}
+}
+
+// Every entry of the conversation survives a save; system notices do not.
+func TestSavedThreadLeavesOutSystemEntries(t *testing.T) {
+	conversation := []ThreadEntry{
+		UserEntry{Content: "q"},
+		ToolEntry{Name: "read", Detail: "go.mod", Done: true, Output: "module x"},
+		AssistantEntry{Content: "a"},
+		CommandEntry{Content: "ls"},
+		ErrorEntry{Content: "boom"},
+	}
+	thread := append([]ThreadEntry{SystemEntry{Content: "Config warnings:"}}, conversation...)
+	thread = append(thread, SystemEntry{Content: "Theme set to x."})
+	if got := deserializeThread(serializeThread(thread)); !reflect.DeepEqual(got, conversation) {
+		t.Errorf("restored thread = %#v", got)
 	}
 }
