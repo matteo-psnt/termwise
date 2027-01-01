@@ -13,9 +13,33 @@ import (
 // ---------------------------------------------------------------------------
 
 func (m editorModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
-	// ctrl+c always quits without saving — intercepted before any sub-model sees it.
-	if key, ok := msg.(tea.KeyPressMsg); ok && key.String() == "ctrl+c" {
-		return m, tea.Quit
+	// Handled before any sub-model sees them: ctrl+c, which always quits
+	// without saving, and what is meant for the editor itself.
+	switch msg := msg.(type) {
+	case tea.KeyPressMsg:
+		if msg.String() == "ctrl+c" {
+			return m, tea.Quit
+		}
+
+	case tea.WindowSizeMsg:
+		m.width = msg.Width
+		m.height = msg.Height
+		return m, nil
+
+	case spinner.TickMsg:
+		if msg.ID == m.spin.ID() {
+			var cmd tea.Cmd
+			m.spin, cmd = m.spin.Update(msg)
+			return m, cmd
+		}
+
+	case editorConnMsg:
+		m.connChecked = true
+		m.connOK = msg.ok
+		if msg.err != nil {
+			m.connErr = msg.err.Error()
+		}
+		return m, nil
 	}
 
 	// Delegate to the active sub-model.
@@ -34,30 +58,9 @@ func (m editorModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.updateAddWizard(msg)
 	}
 
-	// Normal state message handling.
-	switch msg := msg.(type) {
-	case tea.WindowSizeMsg:
-		m.width = msg.Width
-		m.height = msg.Height
-		return m, nil
-
-	case spinner.TickMsg:
-		var cmd tea.Cmd
-		m.spin, cmd = m.spin.Update(msg)
-		return m, cmd
-
-	case editorConnMsg:
-		m.connChecked = true
-		m.connOK = msg.ok
-		if msg.err != nil {
-			m.connErr = msg.err.Error()
-		}
-		return m, nil
-
-	case tea.KeyPressMsg:
-		return m.handleNormalKey(msg)
+	if key, ok := msg.(tea.KeyPressMsg); ok {
+		return m.handleNormalKey(key)
 	}
-
 	return m, nil
 }
 
