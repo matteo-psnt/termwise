@@ -49,9 +49,6 @@ Format: 2-15 words, match the user's style. Or nothing.
 
 Reply with ONLY the suggestion, no quotes or explanation.`
 
-// suggestionMaxTokens caps the suggestion: it is at most fifteen words.
-const suggestionMaxTokens = 64
-
 type suggestionMsg struct {
 	generation uint64
 	text       string
@@ -98,7 +95,7 @@ func (m *Model) startSuggestion() tea.Cmd {
 	model := m.model
 
 	return func() tea.Msg {
-		text, err := agent.Complete(ctx, model, suggestionSystemPrompt, prompt, suggestionMaxTokens)
+		text, err := agent.Complete(ctx, model, suggestionSystemPrompt, prompt)
 		if err != nil {
 			if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 				return suggestionMsg{generation: generation}
