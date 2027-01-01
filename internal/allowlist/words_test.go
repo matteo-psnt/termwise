@@ -45,6 +45,15 @@ func TestDisguisedWritesNeedApproval(t *testing.T) {
 		// find ends -exec only at ";", or at "+" straight after "{}".
 		`find . -exec sort '\;' -o out \;`,
 		`find . -exec sort + -o out \;`,
+		// The parser and bash read these differently.
+		"echo \"$\\\n(rm x)\"",
+		"echo a # \\\nrm x",
+		"ls \\\r\nrm x",
+		"find . -name x $ê-delete",
+		"find . -name x \"$ê-delete\"",
+		"uniq x \r",
+		"uniq x \f",
+		"uniq x \u00a0",
 		// What find puts in place of {} is not known here.
 		`find . -exec uniq {} +`,
 		`find . -exec xxd {} +`,
@@ -53,6 +62,34 @@ func TestDisguisedWritesNeedApproval(t *testing.T) {
 		`echo x | xargs -l rm cat`,
 		`echo x | xargs --eof rm cat`,
 		`echo x | xargs --max-lines rm cat`,
+		`echo ./x | xargs -I cat cat`,
+		`echo ./x | xargs -Icat cat`,
+		`echo ./x | xargs -tIcat cat`,
+		`echo ./x | xargs -0Icat cat`,
+		`echo ./x | xargs --replace=at cat`,
+		// A variable set here changes what the next command is.
+		`printf -v PATH . && ls`,
+		`printf -vPATH . && ls`,
+		`printf *`,
+	} {
+		if !NeedsApproval(command) {
+			t.Errorf("NeedsApproval(%q) = false", command)
+		}
+	}
+}
+
+// Flags of allowed tools that write files or run programs, found in review.
+func TestToolFlagsThatDoMoreNeedApproval(t *testing.T) {
+	t.Parallel()
+	for _, command := range []string{
+		`less x`, `more x`, `pnpm list`, `cargo metadata`, `poetry show`, `ruff check --no-fix .`, `git help -w log`,
+		`git --git-dir=x status`, `git --git-dir x status`,
+		`go vet -fix ./...`, `go list -debug-trace=k .`, `go list -export -gcflags=-cpuprofile=/x .`,
+		`go list -mod=mod ./...`, `go list -mod mod ./...`, `go vet --vettool=x .`,
+		`kubectl get pods --kuberc=x`, `kubectl version --profile=cpu --profile-output=x`, `kubectl cluster-info dump --output-directory=x`,
+		`gem list --config-file=x`, `npm view x --git=/x`, `npm view git+file:///x/y`, `npm view a/b`, `npm ls --logs-dir=x`,
+		`docker-compose config -o x`, `docker-compose config --output x`, `pip3 list --log x`, `sysctl -f x`,
+		`brew info --github x`, `brew search --debian x`, `apt list -o Dir::Bin::dpkg=./x`, `rpm -q --specfile x.spec`,
 	} {
 		if !NeedsApproval(command) {
 			t.Errorf("NeedsApproval(%q) = false", command)
@@ -78,6 +115,14 @@ func TestPlainWordsStayApproved(t *testing.T) {
 		`find . -type f -exec grep -l foo {} +`,
 		`find . -type f -exec wc -l {} ';'`,
 		`git show HEAD@{1}`,
+		`grep "foo$" x`,
+		"ls\t-la\n",
+		`npm view @types/node version`,
+		`go list -m -json all`,
+		`go list -mod=readonly -f '{{.Dir}}' ./...`,
+		`go vet ./...`,
+		`go doc -src fmt.Println`,
+		`printf '%s\n' x`,
 		`git diff HEAD~1 -- cmd`,
 		`echo x | xargs -l cat`,
 		`echo x | xargs -l2 cat`,
@@ -99,7 +144,7 @@ func TestLiteralWordsAreWhatBashPasses(t *testing.T) {
 	if err != nil {
 		t.Skip("needs bash")
 	}
-	const alphabet = "-o{},.\\\"'a1;()!* \n"
+	alphabet := []rune("-o{},.\\\"'a1;()!* \n\tàê\u00a0$")
 	rng := rand.New(rand.NewPCG(1, 2))
 	e := engine()
 	// Each command prints its words and then a lone newline, all NUL-ended.
@@ -108,13 +153,13 @@ func TestLiteralWordsAreWhatBashPasses(t *testing.T) {
 	var commands []string
 	var want [][]string
 	for len(commands) < 5000 {
-		word := make([]byte, 1+rng.IntN(9))
+		word := make([]rune, 1+rng.IntN(9))
 		for i := range word {
 			word[i] = alphabet[rng.IntN(len(alphabet))]
 		}
 		command := "echo " + string(word)
 		segments, err := e.parseCommand(command)
-		if err != nil {
+		if err != nil || misreadable(command) {
 			continue
 		}
 		commands = append(commands, command)
@@ -124,6 +169,7 @@ func TestLiteralWordsAreWhatBashPasses(t *testing.T) {
 
 	cmd := exec.Command(bash, "--norc", "-c", script.String())
 	cmd.Dir = t.TempDir()
+	cmd.Env = append(os.Environ(), "LC_ALL=en_US.UTF-8")
 	out, err := cmd.Output()
 	if err != nil {
 		t.Fatal(err)

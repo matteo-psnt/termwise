@@ -17,6 +17,27 @@ type parsedCommand struct {
 	Globs bool
 }
 
+// misreadable reports whether a command has something the parser and bash are
+// known to read differently, so that what is judged is not what would run:
+//
+//   - control characters: the parser drops a carriage return, bash keeps it;
+//   - a backslash before a newline: after a $ or in a comment, only one of the
+//     two joins the lines;
+//   - a $ before a non-ASCII character: bash 3.2 takes it for a variable name.
+func misreadable(command string) bool {
+	for i := range len(command) {
+		switch c := command[i]; {
+		case c < ' ' && c != '\n' && c != '\t', c == 0x7f:
+			return true
+		case c == '\n' && i > 0 && command[i-1] == '\\':
+			return true
+		case c >= 0x80 && i > 0 && command[i-1] == '$':
+			return true
+		}
+	}
+	return false
+}
+
 func (e *ruleEngine) parseCommand(command string) ([]parsedCommand, error) {
 	file, err := syntax.NewParser(syntax.Variant(syntax.LangBash)).Parse(strings.NewReader(command), "")
 	if err != nil {
@@ -193,7 +214,7 @@ func literalWord(word *syntax.Word) (string, bool) {
 
 // dblQuoteEscapes undoes the only escapes bash knows inside double quotes; a
 // backslash before anything else stays.
-var dblQuoteEscapes = strings.NewReplacer(`\\`, `\`, `\"`, `"`, "\\`", "`", `\$`, `$`, "\\\n", "")
+var dblQuoteEscapes = strings.NewReplacer(`\\`, `\`, `\"`, `"`, "\\`", "`", `\$`, `$`)
 
 // unquoted returns the parts of a word outside quotes, where the shell acts on
 // special characters.

@@ -14,8 +14,8 @@ func defaultValidators() map[string]validator {
 		"go":         validateGoCommand,
 		"hostname":   validateHostnameCommand,
 		"nvidia-smi": validateNvidiaSmiCommand,
-		"poetry":     validatePoetryCommand,
-		"ruff":       validateRuffCommand,
+		"npm":        validateNpmCommand,
+		"printf":     validatePrintfCommand,
 		"sysctl":     validateSysctlCommand,
 		"uniq":       validateUniqCommand,
 		"xargs":      validateXargsCommand,
@@ -59,23 +59,27 @@ func findExecWords(args []string) []string {
 	return nil
 }
 
+// goReadFlags are the go flags that only choose what to print. Others can write
+// files (-fix, -debug-trace, -gcflags=-cpuprofile=f) or run a program
+// (-toolexec, -vettool), and new ones appear with Go releases, so any flag not
+// listed needs approval.
+var goReadFlags = []string{
+	"C", "a", "all", "c", "changed", "cmd", "compiled", "deps", "e", "export", "f", "find", "json", "m",
+	"mod", "race", "retracted", "short", "src", "tags", "test", "u", "v", "versions",
+}
+
 func validateGoCommand(e *ruleEngine, cmd parsedCommand) string {
 	isEnv := firstPositional(e.ruleMetadata(cmd.Name), cmd.Args) == "env"
 	for _, tok := range cmd.Args {
-		switch goFlagName(tok) {
-		// -toolexec, -vettool and -exec name a program the go command runs
-		// in place of (or around) its own tools.
-		case "toolexec", "vettool", "exec":
-			return "go's -" + goFlagName(tok) + " flag requires approval"
-		// go doc -http downloads and runs a documentation server and opens a
-		// browser.
-		case "http":
-			return "go's -http flag requires approval"
-		// go env -w and -u write the user's go env file.
-		case "w", "u":
-			if isEnv {
-				return "go env -" + goFlagName(tok) + " writes the go env file"
-			}
+		name := goFlagName(tok)
+		switch {
+		case name == "":
+		case isEnv && (name == "w" || name == "u"):
+			return "go env -" + name + " writes the go env file"
+		case !slices.Contains(goReadFlags, name):
+			return "go's -" + name + " flag requires approval"
+		case name == "mod" && !strings.HasSuffix(tok, "=readonly") && !strings.HasSuffix(tok, "=vendor"):
+			return "go's -mod flag can rewrite go.mod"
 		}
 	}
 	return ""
@@ -200,6 +204,9 @@ func validateXargsCommand(e *ruleEngine, cmd parsedCommand) string {
 	}
 
 	nested := parsedCommandFromTokens(cmd.Args[i:])
+	if xargsReplacesName(cmd.Args[:i], nested.Name) {
+		return "xargs could replace the name of the command it runs"
+	}
 	if reason := e.builtinReason(nested); reason != "" {
 		return "xargs runs a command that needs approval: " + reason
 	}
@@ -259,6 +266,21 @@ func isXargsLongValueFlag(flag string) bool {
 	return false
 }
 
+// xargsReplacesName reports whether one of the options may be a replacement
+// string found in the command's name. GNU xargs puts its input there as well:
+// xargs -I cat cat runs whatever it reads.
+func xargsReplacesName(options []string, name string) bool {
+	for _, tok := range options {
+		for _, flag := range []string{"-I", "-i", "--replace="} {
+			tok = strings.TrimPrefix(tok, flag)
+		}
+		if tok != "" && strings.Contains(name, tok) {
+			return true
+		}
+	}
+	return false
+}
+
 // isXargsOptionalValueFlag reports whether tok is a flag whose value may be
 // left out, and so is only ever attached: -l cat runs cat, where -L cat would
 // take it as the number of lines.
@@ -311,33 +333,31 @@ func validateDaselCommand(_ *ruleEngine, cmd parsedCommand) string {
 	return ""
 }
 
-// validatePoetryCommand keeps poetry version read-only: with an argument
-// (patch, 1.2.3, ...) it rewrites the version in pyproject.toml.
-func validatePoetryCommand(e *ruleEngine, cmd parsedCommand) string {
-	i := subcommandIndex(e.ruleMetadata(cmd.Name), cmd.Args)
-	if i < 0 || cmd.Args[i] != "version" {
+// validateNpmCommand allows only registry package names as operands. A URL or
+// a user/repo makes npm fetch it with git.
+func validateNpmCommand(e *ruleEngine, cmd parsedCommand) string {
+	if !slices.Contains([]string{"view", "info", "show"}, firstPositional(e.ruleMetadata(cmd.Name), cmd.Args)) {
 		return ""
 	}
-	for _, tok := range cmd.Args[i+1:] {
-		if !strings.HasPrefix(tok, "-") || tok == "-" {
-			return "poetry version " + tok + " rewrites the version in pyproject.toml"
+	for _, tok := range cmd.Args {
+		if strings.HasPrefix(tok, "-") {
+			continue
+		}
+		name, scoped := strings.CutPrefix(tok, "@")
+		if strings.Contains(tok, ":") || strings.Count(name, "/") > 1 || (strings.Contains(name, "/") && !scoped) {
+			return "npm may fetch " + tok + " with git"
 		}
 	}
 	return ""
 }
 
-// validateRuffCommand requires --no-fix on ruff check. A repository's
-// pyproject.toml or ruff.toml can set fix = true, and then a plain ruff
-// check rewrites the files it checks; --no-fix overrides that setting.
-func validateRuffCommand(e *ruleEngine, cmd parsedCommand) string {
-	i := subcommandIndex(e.ruleMetadata(cmd.Name), cmd.Args)
-	if i < 0 || cmd.Args[i] != "check" {
-		return ""
+// validatePrintfCommand rejects bash's printf -v, which sets a variable:
+// printf -v PATH . makes the next command run from the current directory.
+func validatePrintfCommand(_ *ruleEngine, cmd parsedCommand) string {
+	if len(cmd.Args) > 0 && strings.HasPrefix(cmd.Args[0], "-v") {
+		return "printf -v sets a variable"
 	}
-	if slices.Contains(cmd.Args[i+1:], "--no-fix") {
-		return ""
-	}
-	return "ruff check may apply fixes the project config enables; add --no-fix to run it read-only"
+	return ""
 }
 
 // validateXxdCommand rejects a second operand, which xxd writes its output
