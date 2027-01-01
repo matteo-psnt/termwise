@@ -181,82 +181,19 @@ func sessionToResume(store *history.SessionStore, cfg openProgramConfig, autoRes
 }
 
 func openProgram(cfg openProgramConfig) (string, error) {
-
-	// Determine program input. When stdin is piped we need to reopen the TTY
-	// so bubbletea can receive keyboard events. Mouse capture (for viewport
-	// wheel scrolling and selection) is requested per-frame via View.MouseMode
-	// in v2, not as a program option.
-	var programOpts []tea.ProgramOption
-	outputFile := os.Stdout
-	// Queried before NewProgram so the DSR reply doesn't end up in bubbletea's input queue.
-	inputFile := os.Stdin
-
-	if cfg.programInput != nil {
-		inputFile = cfg.programInput
-		programOpts = append(programOpts, tea.WithInput(cfg.programInput))
+	t, err := openTerminal(cfg)
+	if err != nil {
+		return "", err
 	}
-	if cfg.programOutput != nil {
-		outputFile = cfg.programOutput
-		programOpts = append(programOpts, tea.WithOutput(cfg.programOutput))
-	} else if cfg.stdinPiped {
-		ttyFile, err := os.Open("/dev/tty")
-		if err != nil {
-			return "", fmt.Errorf("opening /dev/tty for keyboard input: %w", err)
-		}
-		defer func() { _ = ttyFile.Close() }()
-		inputFile = ttyFile
-		programOpts = append(programOpts, tea.WithInput(ttyFile))
-	}
+	defer t.close()
+	// Both ask the terminal a question, so they come before the program
+	// starts: after that the replies would be read as keys.
+	cursorRow := t.cursorRow()
+	hasDarkBg := lipgloss.HasDarkBackground(t.in, t.out)
 
-	// -1 = unknown; the model falls back to bottom-anchoring.
-	initialCursorRow := -1
-	if row, err := tty.QueryCursorRow(inputFile, outputFile); err == nil {
-		initialCursorRow = row
-	}
-
-	// Detect the terminal background once, before the program starts, so the
-	// light/dark palette and glamour theme are chosen correctly. Querying here
-	// (like the cursor-row query above) keeps the OSC 11 reply out of
-	// bubbletea's input queue.
-	hasDarkBg := lipgloss.HasDarkBackground(inputFile, outputFile)
-
-	themeName := theme.DefaultName
-	var llmJudge bool
-	var shellContext bool
-	var closeKey string
-	var autoResume bool
-	suggestions := true
-	var effort string
-	var configDir string
-	if cfg.cfgPath != "" {
-		cfgFile, _, err := config.LoadEffective(cfg.cfgPath)
-		if err == nil {
-			themeName = theme.Normalize(cfgFile.Settings.Theme)
-			llmJudge = config.ResolveBoolSetting(cfgFile, "llm_judge")
-			closeKey = cfgFile.Settings.Keybinding
-			autoResume = config.ResolveBoolSetting(cfgFile, "auto_resume")
-			suggestions = config.ResolveBoolSetting(cfgFile, "suggestions")
-			shellContext = config.ResolveBoolSetting(cfgFile, "shell_context")
-			effort = cfgFile.Providers[cfg.providerName].Effort
-		}
-		configDir = filepath.Dir(cfg.cfgPath)
-	}
-
-	// Set up persistent history and session stores.
-	var promptHistory *history.PromptHistory
-	var sessionStore *history.SessionStore
-	var exchangeLog *history.ExchangeLog
-	if configDir != "" {
-		promptHistory = history.NewPromptHistory(configDir)
-		promptHistory.Load() //nolint:errcheck // Empty or unreadable history should not block the TUI.
-
-		sessionStore = history.NewSessionStore(configDir)
-		sessionStore.PruneOld()
-
-		exchangeLog = history.NewExchangeLog(configDir)
-	}
-
-	env := envcontext.Detect(context.Background(), envcontext.Options{ShellHistory: shellContext})
+	set := loadSettings(cfg)
+	st := openStores(cfg.cfgPath)
+	env := envcontext.Detect(context.Background(), envcontext.Options{ShellHistory: set.shellContext})
 	system, toolDefs := cfg.mode.systemAndTools(env)
 	m := newModel(modelConfig{
 		providerName:     cfg.providerName,
@@ -266,36 +203,26 @@ func openProgram(cfg openProgramConfig) (string, error) {
 		system:           system,
 		toolDefs:         toolDefs,
 		shellWidget:      cfg.shellWidget,
-		llmJudge:         llmJudge,
-		suggestions:      suggestions,
-		effort:           effort,
-		themeName:        themeName,
-		closeKey:         closeKey,
+		llmJudge:         set.llmJudge,
+		suggestions:      set.suggestions,
+		effort:           set.effort,
+		themeName:        set.themeName,
+		closeKey:         set.closeKey,
 		hasDarkBg:        hasDarkBg,
 		stdin:            cfg.stdin,
 		initialDraft:     cfg.initialDraft,
 		initialPrompt:    cfg.initialPrompt,
-		initialSession:   sessionToResume(sessionStore, cfg, autoResume),
+		initialSession:   sessionToResume(st.sessions, cfg, set.autoResume),
 		cfgPath:          cfg.cfgPath,
 		sessionID:        cfg.sessionID,
-		promptHistory:    promptHistory,
-		sessionStore:     sessionStore,
-		exchanges:        exchangeLog,
-		initialCursorRow: initialCursorRow,
+		promptHistory:    st.prompts,
+		sessionStore:     st.sessions,
+		exchanges:        st.exchanges,
+		initialCursorRow: cursorRow,
 	})
+	m.warnAboutConfig()
 
-	// Surface any config warnings as a SystemEntry so they remain visible (and
-	// terminal-selectable) inside the TUI — stderr text is wiped by the alt-screen.
-	if cfg.cfgPath != "" {
-		if warnings := config.CheckConfigWarnings(cfg.cfgPath); len(warnings) > 0 {
-			m.thread = append(m.thread, SystemEntry{
-				Content: "Config warnings:\n" + strings.Join(warnings, "\n"),
-			})
-		}
-	}
-
-	p := tea.NewProgram(m, programOpts...)
-	finalModel, err := p.Run()
+	finalModel, err := tea.NewProgram(m, t.opts...).Run()
 	if err != nil {
 		return "", fmt.Errorf("TUI error: %w", err)
 	}
@@ -303,4 +230,115 @@ func openProgram(cfg openProgramConfig) (string, error) {
 		return model.exitShellCommand(), nil
 	}
 	return "", nil
+}
+
+// terminal is what the program reads keys from and draws on.
+type terminal struct {
+	in, out *os.File
+	opts    []tea.ProgramOption
+	close   func()
+}
+
+// openTerminal picks the program's input and output: those it was given, or
+// stdin and stdout. A piped stdin has no keys to read, so the terminal is
+// opened again for them. Mouse capture is requested per frame through
+// View.MouseMode, not here.
+func openTerminal(cfg openProgramConfig) (terminal, error) {
+	t := terminal{in: os.Stdin, out: os.Stdout, close: func() {}}
+	if cfg.programInput != nil {
+		t.in = cfg.programInput
+		t.opts = append(t.opts, tea.WithInput(t.in))
+	}
+	if cfg.programOutput != nil {
+		t.out = cfg.programOutput
+		t.opts = append(t.opts, tea.WithOutput(t.out))
+	} else if cfg.stdinPiped {
+		keys, err := os.Open("/dev/tty")
+		if err != nil {
+			return terminal{}, fmt.Errorf("opening /dev/tty for keyboard input: %w", err)
+		}
+		t.in = keys
+		t.opts = append(t.opts, tea.WithInput(keys))
+		t.close = func() { _ = keys.Close() }
+	}
+	return t, nil
+}
+
+// cursorRow is the row the cursor is on, or -1 when the terminal won't say;
+// the model then anchors to the bottom.
+func (t terminal) cursorRow() int {
+	row, err := tty.QueryCursorRow(t.in, t.out)
+	if err != nil {
+		return -1
+	}
+	return row
+}
+
+// programSettings is what the config file decides about the TUI.
+type programSettings struct {
+	themeName    string
+	closeKey     string
+	effort       string
+	llmJudge     bool
+	suggestions  bool
+	autoResume   bool
+	shellContext bool
+}
+
+// loadSettings reads the settings, or the defaults when there is no config to
+// read.
+func loadSettings(cfg openProgramConfig) programSettings {
+	set := programSettings{themeName: theme.DefaultName, suggestions: true}
+	if cfg.cfgPath == "" {
+		return set
+	}
+	file, _, err := config.LoadEffective(cfg.cfgPath)
+	if err != nil {
+		return set
+	}
+	return programSettings{
+		themeName:    theme.Normalize(file.Settings.Theme),
+		closeKey:     file.Settings.Keybinding,
+		effort:       file.Providers[cfg.providerName].Effort,
+		llmJudge:     config.ResolveBoolSetting(file, "llm_judge"),
+		suggestions:  config.ResolveBoolSetting(file, "suggestions"),
+		autoResume:   config.ResolveBoolSetting(file, "auto_resume"),
+		shellContext: config.ResolveBoolSetting(file, "shell_context"),
+	}
+}
+
+// stores is what is kept on disk between runs, next to the config file. Each
+// is nil when there is no config path.
+type stores struct {
+	prompts   *history.PromptHistory
+	sessions  *history.SessionStore
+	exchanges *history.ExchangeLog
+}
+
+func openStores(cfgPath string) stores {
+	if cfgPath == "" {
+		return stores{}
+	}
+	dir := filepath.Dir(cfgPath)
+	s := stores{
+		prompts:   history.NewPromptHistory(dir),
+		sessions:  history.NewSessionStore(dir),
+		exchanges: history.NewExchangeLog(dir),
+	}
+	s.prompts.Load() //nolint:errcheck // Empty or unreadable history should not block the TUI.
+	s.sessions.PruneOld()
+	return s
+}
+
+// warnAboutConfig puts config warnings in the thread, where they stay on
+// screen: stderr text is wiped by the alt-screen.
+func (m *Model) warnAboutConfig() {
+	if m.cfgPath == "" {
+		return
+	}
+	if warnings := config.CheckConfigWarnings(m.cfgPath); len(warnings) > 0 {
+		m.thread = append(m.thread, SystemEntry{
+			Content: "Config warnings:\n" + strings.Join(warnings, "\n"),
+		})
+	}
 }

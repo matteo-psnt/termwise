@@ -11,7 +11,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"net/url"
 	"time"
@@ -70,37 +69,24 @@ func (o OpenRouter) Login(ctx context.Context) (string, error) {
 	sum := sha256.Sum256([]byte(verifier))
 	challenge := base64.RawURLEncoding.EncodeToString(sum[:])
 
-	// Any localhost port is accepted as a callback, so let the OS pick one.
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		return "", fmt.Errorf("starting the login callback server: %w", err)
-	}
-	callback := fmt.Sprintf("http://localhost:%d/callback", ln.Addr().(*net.TCPAddr).Port)
-
 	codes := make(chan callbackResult, 1)
-	srv := &http.Server{Handler: callbackHandler(state, codes), ReadHeaderTimeout: 10 * time.Second}
-	go srv.Serve(ln)  //nolint:errcheck // Serve returns ErrServerClosed on shutdown.
-	defer srv.Close() //nolint:errcheck // Shutting down a one-shot server.
-
-	q := url.Values{}
-	q.Set("callback_url", callback)
-	q.Set("code_challenge", challenge)
-	q.Set("code_challenge_method", "S256")
-	q.Set("state", state)
-	q.Set("key_label", "termwise")
-	page := authURL + "?" + q.Encode()
-	if o.ShowURL != nil {
-		o.ShowURL(page)
-	}
-	if o.Open != nil {
-		_ = o.Open(page) // The printed URL is the fallback.
-	}
-
-	var res callbackResult
-	select {
-	case res = <-codes:
-	case <-ctx.Done():
-		return "", fmt.Errorf("login timed out or was cancelled: %w", ctx.Err())
+	res, err := browserLogin[callbackResult]{
+		Handler: callbackHandler(state, codes),
+		Results: codes,
+		Page: func(port int) string {
+			q := url.Values{}
+			q.Set("callback_url", fmt.Sprintf("http://localhost:%d/callback", port))
+			q.Set("code_challenge", challenge)
+			q.Set("code_challenge_method", "S256")
+			q.Set("state", state)
+			q.Set("key_label", "termwise")
+			return authURL + "?" + q.Encode()
+		},
+		ShowURL: o.ShowURL,
+		Open:    o.Open,
+	}.wait(ctx)
+	if err != nil {
+		return "", err
 	}
 	if res.err != nil {
 		return "", res.err

@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -259,94 +258,21 @@ func (c ChatGPT) Login(ctx context.Context) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
-	prof, err := c.Profile()
+	prof, err := c.profileWithHostID()
 	if err != nil {
 		return "", err
 	}
-	// The host ID must exist before the first sign-in and never change.
-	if prof.HostID == "" {
-		id, err := uuidV4()
-		if err != nil {
-			return "", err
-		}
-		prof.HostID = "urn:uuid:" + id
-		if err := c.saveProfile(prof); err != nil {
-			return "", err
-		}
-	}
-
-	verifier, err := randomString(32)
-	if err != nil {
-		return "", err
-	}
-	state, err := randomString(16)
-	if err != nil {
-		return "", err
-	}
-	nonce, err := randomString(16)
-	if err != nil {
-		return "", err
-	}
-
-	// OpenAI requires the literal 127.0.0.1; only the port may vary.
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		return "", fmt.Errorf("starting the login callback server: %w", err)
-	}
-	redirect := fmt.Sprintf("http://127.0.0.1:%d/auth/callback", ln.Addr().(*net.TCPAddr).Port)
-
-	results := make(chan chatGPTCallback, 1)
-	srv := &http.Server{Handler: chatGPTCallbackHandler(state, results), ReadHeaderTimeout: 10 * time.Second}
-	go srv.Serve(ln)  //nolint:errcheck // Serve returns ErrServerClosed on shutdown.
-	defer srv.Close() //nolint:errcheck // Shutting down a one-shot server.
-
-	page := c.authorizeURL(prof, redirect, verifier, state, nonce)
-	if c.ShowURL != nil {
-		c.ShowURL(page)
-	}
-	if c.Open != nil {
-		_ = c.Open(page) // The printed URL is the fallback.
-	}
-
-	var res chatGPTCallback
-	select {
-	case res = <-results:
-	case <-ctx.Done():
-		return "", fmt.Errorf("login timed out or was cancelled: %w", ctx.Err())
-	}
-	if res.err != nil {
-		return "", res.err
-	}
-
-	clientID, err := issuedClientID(prof.ClientID, res.clientID)
+	grant, err := c.authorize(ctx, prof)
 	if err != nil {
 		return "", err
 	}
 	// Save the registration before the exchange, so a retry after a failed
 	// exchange reuses it instead of registering again.
-	prof.ClientID = clientID
+	prof.ClientID = grant.clientID
 	if err := c.saveProfile(prof); err != nil {
 		return "", err
 	}
-
-	body, err := c.grant(ctx, url.Values{
-		"grant_type":    {"authorization_code"},
-		"client_id":     {clientID},
-		"code":          {res.code},
-		"code_verifier": {verifier},
-		"redirect_uri":  {redirect},
-	})
-	if err != nil {
-		return "", err
-	}
-	if body.IDToken == "" {
-		return "", errors.New("OpenAI returned no ID token")
-	}
-	id, err := c.verifyIDToken(ctx, body.IDToken, clientID, nonce, prof.Subject)
-	if err != nil {
-		return "", err
-	}
-	tokens, err := c.tokenSet(body, chatGPTTokens{})
+	tokens, id, err := c.exchange(ctx, grant, prof.Subject)
 	if err != nil {
 		return "", err
 	}
@@ -364,6 +290,90 @@ func (c ChatGPT) Login(ctx context.Context) (string, error) {
 		return "", err
 	}
 	return prof.Email, nil
+}
+
+// profileWithHostID returns the saved profile, first giving it a host ID: that
+// must exist before the first sign-in and never change.
+func (c ChatGPT) profileWithHostID() (ChatGPTProfile, error) {
+	prof, err := c.Profile()
+	if err != nil || prof.HostID != "" {
+		return prof, err
+	}
+	id, err := uuidV4()
+	if err != nil {
+		return prof, err
+	}
+	prof.HostID = "urn:uuid:" + id
+	return prof, c.saveProfile(prof)
+}
+
+// codeGrant is what the browser came back with, and the secrets it was sent
+// out with that the exchange has to repeat.
+type codeGrant struct {
+	code, clientID            string
+	verifier, nonce, redirect string
+}
+
+// authorize sends the user to OpenAI's sign-in page and waits for the code.
+func (c ChatGPT) authorize(ctx context.Context, prof ChatGPTProfile) (codeGrant, error) {
+	var g codeGrant
+	var err error
+	if g.verifier, err = randomString(32); err != nil {
+		return codeGrant{}, err
+	}
+	if g.nonce, err = randomString(16); err != nil {
+		return codeGrant{}, err
+	}
+	state, err := randomString(16)
+	if err != nil {
+		return codeGrant{}, err
+	}
+
+	results := make(chan chatGPTCallback, 1)
+	res, err := browserLogin[chatGPTCallback]{
+		Handler: chatGPTCallbackHandler(state, results),
+		Results: results,
+		Page: func(port int) string {
+			// OpenAI requires the literal 127.0.0.1; only the port may vary.
+			g.redirect = fmt.Sprintf("http://127.0.0.1:%d/auth/callback", port)
+			return c.authorizeURL(prof, g.redirect, g.verifier, state, g.nonce)
+		},
+		ShowURL: c.ShowURL,
+		Open:    c.Open,
+	}.wait(ctx)
+	if err != nil {
+		return codeGrant{}, err
+	}
+	if res.err != nil {
+		return codeGrant{}, res.err
+	}
+	g.code = res.code
+	g.clientID, err = issuedClientID(prof.ClientID, res.clientID)
+	return g, err
+}
+
+// exchange trades the code for tokens, checking they are for this sign-in and,
+// when subject is set, for that account.
+func (c ChatGPT) exchange(ctx context.Context, g codeGrant, subject string) (chatGPTTokens, identity, error) {
+	body, err := c.grant(ctx, url.Values{
+		"grant_type":    {"authorization_code"},
+		"client_id":     {g.clientID},
+		"code":          {g.code},
+		"code_verifier": {g.verifier},
+		"redirect_uri":  {g.redirect},
+	})
+	if err != nil {
+		return chatGPTTokens{}, identity{}, err
+	}
+	if body.IDToken == "" {
+		return chatGPTTokens{}, identity{}, errors.New("OpenAI returned no ID token")
+	}
+	id, err := c.verifyIDToken(ctx, body.IDToken, g.clientID, g.nonce, subject)
+	if err != nil {
+		return chatGPTTokens{}, identity{}, err
+	}
+	tokens, err := c.tokenSet(body, chatGPTTokens{})
+	return tokens, id, err
 }
 
 func (c ChatGPT) authorizeURL(prof ChatGPTProfile, redirect, verifier, state, nonce string) string {
