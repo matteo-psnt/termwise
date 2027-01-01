@@ -16,14 +16,7 @@ import (
 // installInit adds the setup line to the startup file of shell, or of $SHELL
 // when shell is empty.
 func installInit(out io.Writer, shell string) error {
-	if shell == "" {
-		login := os.Getenv("SHELL")
-		if login == "" {
-			return errors.New("$SHELL is not set — name your shell: zsh, bash, fish")
-		}
-		shell = filepath.Base(login)
-	}
-	path, err := startupFile(shell, runtime.GOOS)
+	shell, path, err := setupTarget(shell)
 	if err != nil {
 		return err
 	}
@@ -42,6 +35,20 @@ func installInit(out io.Writer, shell string) error {
 	}
 	_, err = fmt.Fprintf(out, "Added the setup line to %s\nTo start using tw, open a new terminal or run: %s\n", path, reload)
 	return err
+}
+
+// setupTarget returns the shell to set up, $SHELL when shell is empty, and its
+// startup file.
+func setupTarget(shell string) (name, path string, err error) {
+	if shell == "" {
+		login := os.Getenv("SHELL")
+		if login == "" {
+			return "", "", errors.New("$SHELL is not set — name your shell: zsh, bash, fish")
+		}
+		shell = filepath.Base(login)
+	}
+	path, err = startupFile(shell, runtime.GOOS)
+	return shell, path, err
 }
 
 // startupFile returns the file an interactive shell reads when a terminal
@@ -82,15 +89,21 @@ func setupLine(shell string) string {
 	return fmt.Sprintf(`if command -v termwise >/dev/null; then eval "$(termwise init %s)"; fi`, shell)
 }
 
-// addSetupLine appends the setup line to path unless an uncommented line
-// already runs it, and reports whether it did. Appending in place keeps the
-// file's permissions and follows a symlink into a dotfiles repo.
+// hasSetupLine reports whether an uncommented line of a startup file runs the
+// setup.
+func hasSetupLine(data []byte, shell string) bool {
+	return regexp.MustCompile(`(?m)^[^#\n]*\btermwise[ \t]+init[ \t]+` + shell + `\b`).Match(data)
+}
+
+// addSetupLine appends the setup line to path unless it is there, and reports
+// whether it did. Appending in place keeps the file's permissions and follows
+// a symlink into a dotfiles repo.
 func addSetupLine(path, shell string) (added bool, err error) {
 	data, err := os.ReadFile(path)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return false, err
 	}
-	if regexp.MustCompile(`(?m)^[^#\n]*\btermwise[ \t]+init[ \t]+` + shell + `\b`).Match(data) {
+	if hasSetupLine(data, shell) {
 		return false, nil
 	}
 

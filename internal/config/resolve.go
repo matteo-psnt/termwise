@@ -4,6 +4,7 @@ import (
 	"charm.land/fantasy"
 
 	"context"
+	"errors"
 	"fmt"
 	"os"
 
@@ -76,9 +77,13 @@ func Resolve(cfg FileConfig) (ResolvedConfig, error) {
 	}, nil
 }
 
+// ErrNoConfig means there is neither a config file nor an API key in the
+// environment.
+var ErrNoConfig = errors.New("no configuration found")
+
 // LoadEffective loads the config the runtime uses: the file at path or, when
 // there is none, the defaults for an API key in the environment. exists
-// reports whether there is a file. With neither, the error says to set up.
+// reports whether there is a file. With neither, the error is ErrNoConfig.
 func LoadEffective(path string) (cfg FileConfig, exists bool, err error) {
 	cfg, exists, err = LoadConfig(path)
 	if err != nil || exists {
@@ -86,7 +91,7 @@ func LoadEffective(path string) (cfg FileConfig, exists bool, err error) {
 	}
 	cfg, ok := ZeroConfigDefaults()
 	if !ok {
-		return FileConfig{}, false, fmt.Errorf("no configuration found — run `%s config` to set up", cliname.Name())
+		return FileConfig{}, false, fmt.Errorf("%w — run `%s config` to set up", ErrNoConfig, cliname.Name())
 	}
 	return cfg, false, nil
 }
