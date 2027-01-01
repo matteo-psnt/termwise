@@ -2,26 +2,37 @@ package agent
 
 import (
 	"context"
+	"errors"
 	"strings"
 
 	"charm.land/fantasy"
 
+	"github.com/matteo-psnt/termwise/internal/catalog"
+	"github.com/matteo-psnt/termwise/internal/config"
 	"github.com/matteo-psnt/termwise/internal/provider"
 )
 
-// Complete sends one system prompt and one user message, with no tools and no
-// reasoning, and returns the reply text. Used for the safety judge and the
-// next-prompt suggestion, where a fast short answer is the point. It streams,
+// completeMaxTokens caps a one-shot reply. The answers are a few words, but
+// thinking counts toward the cap and many models think by default, so a cap
+// sized for the answer alone can run out before any text.
+const completeMaxTokens int64 = 1024
+
+var errTruncated = errors.New("the reply was cut off at the output limit")
+
+// Complete sends one system prompt and one user message, with no tools and as
+// little reasoning as the model allows, and returns the reply text. Used for
+// the safety judge and the next-prompt suggestion, where a fast short answer
+// is the point. A reply cut off at the output cap is an error. It streams,
 // because the ChatGPT plan route accepts nothing else.
-func Complete(ctx context.Context, model fantasy.LanguageModel, system, prompt string, maxTokens int64) (string, error) {
+func Complete(ctx context.Context, model fantasy.LanguageModel, system, prompt string) (string, error) {
+	maxTokens := completeMaxTokens
 	call := fantasy.Call{
+		MaxOutputTokens: &maxTokens,
+		ProviderOptions: lowEffort(model),
 		Prompt: fantasy.Prompt{
 			fantasy.NewSystemMessage(system),
 			fantasy.NewUserMessage(prompt),
 		},
-	}
-	if maxTokens > 0 {
-		call.MaxOutputTokens = &maxTokens
 	}
 	stream, err := model.Stream(ctx, call)
 	if err != nil {
@@ -34,12 +45,29 @@ func Complete(ctx context.Context, model fantasy.LanguageModel, system, prompt s
 			text.WriteString(part.Delta)
 		case fantasy.StreamPartTypeError:
 			return "", provider.MapError(part.Error)
+		case fantasy.StreamPartTypeFinish:
+			if part.FinishReason == fantasy.FinishReasonLength {
+				return "", errTruncated
+			}
 		}
 	}
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
 	return strings.TrimSpace(text.String()), nil
+}
+
+// lowEffort returns the request options for low reasoning effort, or none for
+// models without effort levels: asking Haiku 4.5 for an effort would turn on
+// thinking it otherwise skips. The ChatGPT plan's model reports its provider
+// as openai, which takes the same options.
+func lowEffort(model fantasy.LanguageModel) fantasy.ProviderOptions {
+	name, id := model.Provider(), model.Model()
+	md, ok := catalog.Lookup(name, id)
+	if !ok || !md.SupportsEffort() {
+		return nil
+	}
+	return provider.Options(name, id, config.EffectiveEffort(name, id, "low")).ProviderOptions
 }
 
 const judgeSystemPrompt = `You are a safety classifier for bash commands. Respond with exactly one word: safe or unsafe.
@@ -57,7 +85,7 @@ When in doubt, respond unsafe.`
 // the user. Any error counts as unsafe at the call site.
 func Judge(ctx context.Context, model fantasy.LanguageModel, command string) (bool, error) {
 	reply, err := Complete(ctx, model, judgeSystemPrompt,
-		"Is this command read-only and safe to auto-execute?\n\n"+command, 16)
+		"Is this command read-only and safe to auto-execute?\n\n"+command)
 	if err != nil {
 		return false, err
 	}
