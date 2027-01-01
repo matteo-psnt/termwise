@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
-	"sync"
 
 	"charm.land/fantasy"
 
@@ -15,20 +14,6 @@ import (
 
 // deniedResult is what the model is told when the user turns a command down.
 const deniedResult = "User denied this command."
-
-// runState is the per-run glue between fantasy's tool calls and the session's
-// event stream: approval, ask and the proposed command all go through it.
-type runState struct {
-	cfg  SessionConfig
-	emit func(Event) bool
-
-	mu       sync.Mutex
-	proposal string
-	// ran describes the commands run in the step under way. The history only
-	// gets a step once it finishes, so a run that ends before then would
-	// leave the model unaware of what they changed.
-	ran []string
-}
 
 // tools wraps each configured tool definition as a fantasy tool. The
 // definitions (descriptions and schemas) are passed through unchanged.
@@ -86,15 +71,6 @@ func (rs *runState) runBash(ctx context.Context, tc provider.ToolCall) (fantasy.
 	rs.ran = append(rs.ran, cmd+"\n"+outcome)
 	rs.mu.Unlock()
 	return toResponse(r), nil
-}
-
-// takeRan returns the commands run since it was last called.
-func (rs *runState) takeRan() []string {
-	rs.mu.Lock()
-	defer rs.mu.Unlock()
-	ran := rs.ran
-	rs.ran = nil
-	return ran
 }
 
 func (rs *runState) runAsk(ctx context.Context, tc provider.ToolCall) (fantasy.ToolResponse, error) {
