@@ -62,18 +62,9 @@ func (m Model) renderedView() string {
 			bottom = m.renderSlashDropdown(matches, cursor)
 		}
 	}
-	// The viewport's height depends on the state (see viewportDims); size a
-	// copy for this frame rather than tracking every state change.
-	vp := m.vp
-	if _, h := m.viewportDims(); vp.Height() != h {
-		vp.SetHeight(h)
-		if !m.userScrolled {
-			vp.GotoBottom()
-		}
-	}
 	// A blank row always parts the thread from what is below it, scrolled
 	// or not.
-	parts := []string{m.renderHeader(m.width), vp.View() + "\n"}
+	parts := []string{m.renderHeader(m.width), m.vp.View() + "\n"}
 	if working := m.renderWorking(vpW); working != "" {
 		parts = append(parts, working) // its trailing newline is the blank row
 	}

@@ -210,7 +210,7 @@ func (m Model) Init() tea.Cmd {
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	newModel, cmd := m.updateInner(msg)
 	if mm, ok := newModel.(Model); ok {
-		newModel = mm.clampAnchor()
+		newModel = mm.fitViewport().clampAnchor()
 	}
 	return newModel, cmd
 }

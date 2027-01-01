@@ -66,7 +66,7 @@ func TestPickerFrameFitsTheTerminal(t *testing.T) {
 		if m.state != stateSlashPicker {
 			t.Fatalf("state = %v, want the theme picker open", m.state)
 		}
-		if lines := lipgloss.Height(m.render()); lines > min(height, popupHeight) {
+		if lines := lipgloss.Height(m.fitViewport().render()); lines > min(height, popupHeight) {
 			t.Errorf("height %d: frame is %d lines", height, lines)
 		}
 	}
@@ -82,7 +82,7 @@ func TestWorkingLineSitsAboveTheInputAndTheFrameFits(t *testing.T) {
 		m.state = stateThinking
 		m.activity = "reading scripts/deploy.sh"
 		m.queued = []string{"then check staging", "and the\nlogs"}
-		lines := strings.Split(m.render(), "\n")
+		lines := strings.Split(m.fitViewport().render(), "\n")
 		if got, want := len(lines), m.totalViewHeight(); got != want {
 			t.Errorf("height %d: frame is %d lines, totalViewHeight says %d", height, got, want)
 		}
@@ -121,7 +121,7 @@ func TestLongQueueIsCapped(t *testing.T) {
 	// The real input: one row, no line numbers.
 	m.input.ShowLineNumbers = false
 	m.input.SetHeight(1)
-	out := ansi.Strip(m.render())
+	out := ansi.Strip(m.fitViewport().render())
 	if lines := strings.Count(out, "\n") + 1; lines > 14 || lines != m.totalViewHeight() {
 		t.Errorf("frame is %d lines (totalViewHeight %d) on a 14-row terminal", lines, m.totalViewHeight())
 	}
