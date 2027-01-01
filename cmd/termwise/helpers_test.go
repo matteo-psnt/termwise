@@ -10,11 +10,15 @@ import (
 )
 
 // isolateConfigEnv points HOME at a temp dir and clears provider keys from
-// the environment, returning where the config file would live.
+// the environment, along with what would lead to the real shell startup files,
+// returning where the config file would live.
 func isolateConfigEnv(t *testing.T) string {
 	t.Helper()
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	for _, key := range []string{"ZDOTDIR", "XDG_CONFIG_HOME", "SHELL"} {
+		t.Setenv(key, "")
+	}
 	for _, p := range provider.Catalog() {
 		if p.DefaultEnvVar != "" {
 			t.Setenv(p.DefaultEnvVar, "")
