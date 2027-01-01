@@ -167,6 +167,24 @@ func readProgramStdin() (string, bool, error) {
 	return "", false, nil
 }
 
+// sessionToResume returns the session to continue, or nil to start fresh.
+// --resume falls back to the latest session from any terminal, so it works in a
+// new tab; auto_resume does not, or every new tab would open an old conversation.
+func sessionToResume(store *history.SessionStore, cfg openProgramConfig, autoResume bool) *history.Session {
+	if store == nil || (!autoResume && !cfg.forceResume) {
+		return nil
+	}
+	if s, ok, err := store.Load(cfg.sessionID); err == nil && ok {
+		return &s
+	}
+	if cfg.forceResume {
+		if s, ok := store.Latest(cfg.mode == modeExplain); ok {
+			return &s
+		}
+	}
+	return nil
+}
+
 func openProgram(cfg openProgramConfig) (string, error) {
 
 	// Determine program input. When stdin is piped we need to reopen the TTY
@@ -243,14 +261,6 @@ func openProgram(cfg openProgramConfig) (string, error) {
 		exchangeLog = history.NewExchangeLog(configDir)
 	}
 
-	// Load prior session if requested.
-	var initialSession *history.Session
-	if cfg.sessionID != "" && sessionStore != nil && (autoResume || cfg.forceResume) {
-		if s, ok, err := sessionStore.Load(cfg.sessionID); err == nil && ok {
-			initialSession = &s
-		}
-	}
-
 	env := envcontext.Detect(context.Background(), envcontext.Options{ShellHistory: shellContext})
 	system, toolDefs := cfg.mode.systemAndTools(env)
 	m := newModel(modelConfig{
@@ -270,7 +280,7 @@ func openProgram(cfg openProgramConfig) (string, error) {
 		stdin:            cfg.stdin,
 		initialDraft:     cfg.initialDraft,
 		initialPrompt:    cfg.initialPrompt,
-		initialSession:   initialSession,
+		initialSession:   sessionToResume(sessionStore, cfg, autoResume),
 		cfgPath:          cfg.cfgPath,
 		sessionID:        cfg.sessionID,
 		promptHistory:    promptHistory,

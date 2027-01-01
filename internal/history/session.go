@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 )
 
@@ -15,6 +16,12 @@ const (
 	// cannot be decoded must start fresh rather than resume half-parsed.
 	sessionsDir   = "sessions-v2"
 	sessionMaxAge = 30 * 24 * time.Hour
+
+	// ExplainSuffix ends the ID of every explain session. Explain and the
+	// default agent share a terminal, so they would share an ID too, and
+	// resuming one as the other would replay a transcript full of command tool
+	// calls under a prompt that has no command tool.
+	ExplainSuffix = "-explain"
 )
 
 // SessionStore saves and loads sessions by ID.
@@ -60,18 +67,51 @@ func (s *SessionStore) Save(session Session) error {
 // Load retrieves a session by ID. Returns (session, true, nil) if found,
 // (Session{}, false, nil) if not found, or an error on I/O failure.
 func (s *SessionStore) Load(id string) (Session, bool, error) {
-	data, err := os.ReadFile(s.filePath(id))
+	session, err := readSession(s.filePath(id))
 	if os.IsNotExist(err) {
 		return Session{}, false, nil
 	}
+	return session, err == nil, err
+}
+
+// Latest returns the most recently saved explain or agent session from any
+// terminal. Files that cannot be read or decoded are skipped.
+func (s *SessionStore) Latest(explain bool) (Session, bool) {
+	entries, err := os.ReadDir(s.dir)
 	if err != nil {
-		return Session{}, false, err
+		return Session{}, false
+	}
+	var latest Session
+	var latestTime time.Time
+	for _, e := range entries {
+		// Save's temp files share the directory.
+		if filepath.Ext(e.Name()) != ".json" {
+			continue
+		}
+		// Compare file times first: decoding a long conversation is slow.
+		info, err := e.Info()
+		if err != nil || !info.ModTime().After(latestTime) {
+			continue
+		}
+		session, err := readSession(filepath.Join(s.dir, e.Name()))
+		if err != nil || session.ID == "" || strings.HasSuffix(session.ID, ExplainSuffix) != explain {
+			continue
+		}
+		latest, latestTime = session, info.ModTime()
+	}
+	return latest, latest.ID != ""
+}
+
+func readSession(path string) (Session, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return Session{}, err
 	}
 	var session Session
 	if err := json.Unmarshal(data, &session); err != nil {
-		return Session{}, false, err
+		return Session{}, err
 	}
-	return session, true, nil
+	return session, nil
 }
 
 // Delete removes the session file for the given ID.
