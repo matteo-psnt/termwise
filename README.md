@@ -76,8 +76,9 @@ Then reload — `tw` will not be defined in the shell you edited the file in:
 exec $SHELL
 ```
 
-That gives you the `tw` function and binds Ctrl+T. `termwise` on its own works
-without any of this; you just type the longer name and lose the widget.
+That gives you the `tw` function and binds Ctrl+T. The key needs bash 4 or newer,
+so with the bash 3.2 that macOS ships you get `tw` without it. `termwise` on its
+own works without any of this; you just type the longer name and lose the widget.
 
 Then pick a provider:
 
@@ -98,7 +99,8 @@ tw login chatgpt      # use your ChatGPT plan instead of API billing
 tw login openrouter   # OpenRouter issues a key for you
 ```
 
-Sign-ins are kept in the system keychain. `tw logout` signs out of ChatGPT.
+Sign-ins are kept in the system keychain. `tw logout chatgpt` signs out of
+ChatGPT.
 
 ---
 
@@ -132,6 +134,7 @@ when there is any.
 ![Explaining a command](assets/explain.gif)
 
 ```bash
+tw explain tar -xzf backup.tgz
 tw explain 'awk -F: "{print $1}" /etc/passwd'
 tw explain              # asks which command to explain
 fc -ln -1 | tw explain  # explains the one you just ran
@@ -208,12 +211,17 @@ typed inline. Turn it on with `tw config` → Shell context.
 
 ```bash
 tw                                # open the TUI
-tw "undo my last commit but keep the changes"
-tw ask "how do I run the dev server here"
+tw undo my last commit but keep the changes
+tw ask how do I run the dev server here
 tw explain 'git reset --hard HEAD~1'
 tw --resume                       # pick the last session back up
-git diff | tw ask "summarise this"
+git diff | tw ask summarise this
 ```
+
+Prompts don't need quotes unless they contain something your shell acts on, such
+as an apostrophe, `|`, `>`, `;`, `&`, `$` or parentheses, or `*` in bash and fish.
+termwise's own flags go before the prompt: everything after its first word is sent
+as written, so `tw what does tar -xzf do` works.
 
 Every one of them runs the same agent loop, reading files, searching code and
 running read-only commands to check facts before it answers.

@@ -88,7 +88,7 @@ func buildVersion(version, commit string, info *debug.BuildInfo) (string, string
 	return version, commit
 }
 
-func main() {
+func newRootCmd() *cobra.Command {
 	root := &cobra.Command{
 		Use:   cliname.Name() + " [prompt]",
 		Short: "Terminal AI assistant",
@@ -111,10 +111,9 @@ func main() {
 		SilenceErrors: true,
 	}
 
-	// session-id and resume are persistent so TUI subcommands (explain) can take
-	// them after the subcommand name, which is the only position the shell
-	// wrapper can put them in. shell-widget stays root-local — it has no meaning
-	// anywhere else.
+	// session-id is persistent so the shell wrapper can put it before any
+	// subcommand, and resume so it works on either side of explain.
+	// shell-widget stays root-local — it has no meaning anywhere else.
 	root.PersistentFlags().String("session-id", "", "")
 	root.PersistentFlags().Lookup("session-id").Hidden = true
 	root.PersistentFlags().Bool("resume", false, "Resume the most recent session for this terminal")
@@ -128,11 +127,34 @@ func main() {
 	root.AddCommand(loginCmd)
 	root.AddCommand(logoutCmd)
 
+	// `tw help me find big files` is a prompt: help is only the help command on
+	// its own or before one of our commands.
+	root.InitDefaultHelpCmd()
+	help, _, _ := root.Find([]string{"help"})
+	showHelp := help.Run
+	help.RunE = func(cmd *cobra.Command, args []string) error {
+		if topic, _, _ := root.Find(args); topic == root && len(args) > 0 {
+			return root.RunE(cmd, append([]string{"help"}, args...))
+		}
+		showHelp(cmd, args)
+		return nil
+	}
+
+	// Everything after the first prompt word is prompt text, so a command in it
+	// keeps its own flags: `tw what does tar -xzf do`.
+	for _, c := range []*cobra.Command{root, askCmd, explainCmd, initCmd, help} {
+		c.Flags().SetInterspersed(false)
+	}
+
+	return root
+}
+
+func main() {
 	// Model metadata refreshes from catwalk in the background when the cache is
 	// over a day old; nothing waits on it.
 	catalog.RefreshInBackground()
 
-	if err := root.Execute(); err != nil {
+	if err := newRootCmd().Execute(); err != nil {
 		fmt.Fprintf(os.Stderr, "%s: %s\n", cliname.Name(), err)
 		os.Exit(1)
 	}
