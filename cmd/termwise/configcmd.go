@@ -239,7 +239,7 @@ var configAuthShellCmd = &cobra.Command{
 
 var configAuthKeychainCmd = &cobra.Command{
 	Use:          "keychain <ENTRY>",
-	Short:        "Use a macOS Keychain entry for auth",
+	Short:        "Use a system keychain entry for auth",
 	Example:      fmt.Sprintf("  %[1]s config auth keychain termwise-anthropic", cliname.Name()),
 	Args:         cobra.ExactArgs(1),
 	SilenceUsage: true,
@@ -352,7 +352,7 @@ func fetchModels(ctx context.Context, name string, pc config.ProviderConfig) ([]
 		return nil, auth, err
 	}
 	models, err := config.FetchProviderModels(ctx, name, pc.Model, auth)
-	return models, auth, err
+	return models, auth, provider.Explain(name, pc.Model, err)
 }
 
 // mutateConfig loads the config, applies fn, and saves atomically. With no

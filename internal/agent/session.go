@@ -224,7 +224,7 @@ func (s *Session) run(ctx context.Context, prompt string, ch chan<- Event) {
 		if cancelled {
 			return
 		}
-		emit(Failed{Err: provider.MapError(err)})
+		emit(Failed{Err: provider.Explain(cfg.ProviderName, cfg.ModelID, err)})
 		return
 	}
 

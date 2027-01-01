@@ -84,7 +84,7 @@ func runDoctor(cfgPath string) bool {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
 		if _, err := config.FetchProviderModels(ctx, cfg.SelectedProvider, pc.Model, auth); err != nil {
-			fail("Connection: " + err.Error())
+			fail("Connection: " + provider.Explain(cfg.SelectedProvider, pc.Model, err).Error())
 		} else {
 			pass("Connection: " + cfg.SelectedProvider + " answered")
 		}

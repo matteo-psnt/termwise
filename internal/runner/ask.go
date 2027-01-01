@@ -29,13 +29,13 @@ const (
 
 // Ask runs the non-interactive headless agent path used by `tw ask`.
 func Ask(ctx context.Context, prompt string) error {
-	var err error
-	prompt, err = appendPromptStdin(prompt)
+	// Before reading stdin, which a script may leave open: a setup problem
+	// should be reported, not waited on.
+	rt, err := resolveRuntime()
 	if err != nil {
 		return err
 	}
-
-	rt, err := resolveRuntime()
+	prompt, err = appendPromptStdin(prompt)
 	if err != nil {
 		return err
 	}

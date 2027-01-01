@@ -217,7 +217,7 @@ func DefaultKeychainEntry(providerName string) string {
 	return "termwise-" + providerName
 }
 
-// StoreKeychain writes an API key into the macOS Keychain under the termwise service.
+// StoreKeychain writes an API key into the system keychain under the termwise service.
 func StoreKeychain(providerName, apiKey string) error {
 	return keyring.Set("termwise", DefaultKeychainEntry(providerName), apiKey)
 }

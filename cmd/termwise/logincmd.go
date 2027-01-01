@@ -23,9 +23,9 @@ var loginCmd = &cobra.Command{
 	Long: `Sign in to a provider in the browser instead of pasting an API key.
 
 Supported:
-  openrouter  OpenRouter issues an API key, stored in the macOS Keychain.
+  openrouter  OpenRouter issues an API key, stored in the system keychain.
   chatgpt     Sign in with ChatGPT: requests count against your ChatGPT
-              plan instead of API billing. Tokens are stored in the Keychain.`,
+              plan instead of API billing. Tokens are stored in the keychain.`,
 	Example:       fmt.Sprintf("  %[1]s login openrouter\n  %[1]s login chatgpt", cliname.Name()),
 	Args:          cobra.ExactArgs(1),
 	SilenceUsage:  true,
