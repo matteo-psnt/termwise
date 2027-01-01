@@ -2,6 +2,7 @@ package anthropic
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -124,4 +125,48 @@ func asProviderError(err error, target **provider.Error) bool {
 		*target = pe
 	}
 	return ok
+}
+
+// The setting needs the beta header, and only adaptive thinking takes it.
+func TestRequestsDropStaleThinking(t *testing.T) {
+	for modelID, want := range map[string]any{
+		"claude-haiku-5-5":          "drop_block",
+		"claude-haiku-4-5-20251001": nil,
+	} {
+		t.Run(modelID, func(t *testing.T) {
+			var beta string
+			var body struct {
+				Thinking struct {
+					Type         string         `json:"type"`
+					BlockBinding map[string]any `json:"block_binding"`
+				} `json:"thinking"`
+			}
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				beta = r.Header.Get("anthropic-beta")
+				_ = json.NewDecoder(r.Body).Decode(&body)
+				w.WriteHeader(http.StatusBadRequest)
+			}))
+			defer srv.Close()
+
+			m, err := newModel(provider.Config{APIKey: "sk-test", Model: modelID, BaseURL: srv.URL})
+			if err != nil {
+				t.Fatal(err)
+			}
+			co := options(modelID, "low")
+			_, _ = m.Generate(context.Background(), fantasy.Call{
+				Prompt:          fantasy.Prompt{fantasy.NewUserMessage("hi")},
+				MaxOutputTokens: &co.MaxOutputTokens,
+				ProviderOptions: co.ProviderOptions,
+			})
+			if beta != thinkingBindingBeta {
+				t.Errorf("anthropic-beta = %q", beta)
+			}
+			if body.Thinking.Type == "" {
+				t.Error("no thinking sent")
+			}
+			if got := body.Thinking.BlockBinding["prefix_mismatch_behavior"]; got != want {
+				t.Errorf("prefix_mismatch_behavior = %v, want %v", got, want)
+			}
+		})
+	}
 }
