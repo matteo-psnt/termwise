@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 )
 
 // A proposed or approved command is shown wrapped, never cut: long
@@ -21,9 +22,9 @@ func TestCommandLinesWrapAndKeepTheWholeCommand(t *testing.T) {
 	var plain []string
 	for _, l := range lines {
 		if w := lipgloss.Width(l); w > 40 {
-			t.Errorf("line %q is %d wide, want <= 40", stripANSI(l), w)
+			t.Errorf("line %q is %d wide, want <= 40", ansi.Strip(l), w)
 		}
-		plain = append(plain, strings.TrimPrefix(strings.TrimSpace(stripANSI(l)), "$ "))
+		plain = append(plain, strings.TrimPrefix(strings.TrimSpace(ansi.Strip(l)), "$ "))
 	}
 	joined := strings.Join(plain, " ")
 	for _, token := range strings.Fields(cmd) {
@@ -90,7 +91,7 @@ func TestWorkingLineSitsAboveTheInputAndTheFrameFits(t *testing.T) {
 		}
 		status, firstSep := -1, -1
 		for i, l := range lines {
-			plain := stripANSI(l)
+			plain := ansi.Strip(l)
 			if strings.Contains(plain, "Reading scripts/deploy.sh") {
 				status = i
 			}
@@ -99,10 +100,10 @@ func TestWorkingLineSitsAboveTheInputAndTheFrameFits(t *testing.T) {
 			}
 		}
 		if status < 0 || firstSep < 0 || status > firstSep {
-			t.Fatalf("height %d: working line at row %d, input box from row %d\n%s", height, status, firstSep, stripANSI(m.render()))
+			t.Fatalf("height %d: working line at row %d, input box from row %d\n%s", height, status, firstSep, ansi.Strip(m.render()))
 		}
 		for i, want := range []string{"↳ then check staging", "↳ and the…"} {
-			if got := stripANSI(lines[status+1+i]); !strings.Contains(got, want) {
+			if got := ansi.Strip(lines[status+1+i]); !strings.Contains(got, want) {
 				t.Errorf("height %d: queued row %d = %q, want %q", height, i, got, want)
 			}
 		}
@@ -120,7 +121,7 @@ func TestLongQueueIsCapped(t *testing.T) {
 	// The real input: one row, no line numbers.
 	m.input.ShowLineNumbers = false
 	m.input.SetHeight(1)
-	out := stripANSI(m.render())
+	out := ansi.Strip(m.render())
 	if lines := strings.Count(out, "\n") + 1; lines > 14 || lines != m.totalViewHeight() {
 		t.Errorf("frame is %d lines (totalViewHeight %d) on a 14-row terminal", lines, m.totalViewHeight())
 	}
@@ -144,7 +145,7 @@ func TestBlankRowAboveTheInput(t *testing.T) {
 	m.vp.SetHeight(vpH)
 	m.refreshViewport()
 	rowAboveInput := func() string {
-		lines := strings.Split(stripANSI(m.render()), "\n")
+		lines := strings.Split(ansi.Strip(m.render()), "\n")
 		for i, l := range lines {
 			if strings.HasPrefix(l, "───") {
 				return lines[i-1]
