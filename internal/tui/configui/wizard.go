@@ -1,7 +1,6 @@
 package configui
 
 import (
-	"cmp"
 	"context"
 	"slices"
 	"strings"
@@ -18,6 +17,7 @@ import (
 	"github.com/matteo-psnt/termwise/internal/config"
 	"github.com/matteo-psnt/termwise/internal/provider"
 	"github.com/matteo-psnt/termwise/internal/theme"
+	"github.com/matteo-psnt/termwise/internal/tui/list"
 	"github.com/matteo-psnt/termwise/internal/tui/look"
 )
 
@@ -48,8 +48,9 @@ type wizardModel struct {
 	spin    spinner.Model
 	exclude map[string]bool // providers to hide (already configured)
 
-	step   wizardStep
-	cursor int
+	step wizardStep
+	// list is the one on screen: the providers, models or themes.
+	list list.List
 	// other is set while the "Other providers" list is shown.
 	other bool
 	// askTheme adds the theme step after the model, on a first run.
@@ -170,6 +171,14 @@ func wizardRowText(name string) (string, string) {
 	return providerDisplay(name) + " API key", ""
 }
 
+func wizardTitles(rows []string) []string {
+	out := make([]string, len(rows))
+	for i, name := range rows {
+		out[i], _ = wizardRowText(name)
+	}
+	return out
+}
+
 // ---------------------------------------------------------------------------
 // Init
 // ---------------------------------------------------------------------------
@@ -203,7 +212,7 @@ func (m wizardModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		m.apiModels = msg.models
-		m.cursor = max(slices.IndexFunc(m.apiModels, func(md provider.Model) bool { return md.ID == catalog.DefaultModel(m.provider) }), 0)
+		m.list = modelList(m.apiModels, catalog.DefaultModel(m.provider))
 		m.step = wizPickModel
 		return m, nil
 
@@ -222,7 +231,9 @@ func (m wizardModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (m wizardModel) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
-	if msg.String() == "ctrl+c" {
+	// q is text in the value field and in a list's filter.
+	typing := m.step == wizEnterValue || m.list.Filtering()
+	if key := msg.String(); key == "ctrl+c" || key == "q" && !typing && m.step != wizWorking {
 		m.done = true
 		return m, tea.Quit
 	}
@@ -247,37 +258,27 @@ func (m wizardModel) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 
 func (m wizardModel) handlePickProviderKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	rows := m.wizardRows()
-	switch numberKey(msg.String(), &m.cursor, len(rows), 0, len(rows)) {
-	case "q":
-		m.done = true
-		return m, tea.Quit
-	case "esc":
+	switch m.list.Key(msg, wizardTitles(rows)) {
+	case list.Back:
 		if m.other {
 			m.other = false
-			m.cursor = len(m.wizardRows()) - 1
+			m.list = list.List{At: len(m.wizardRows()) - 1}
 			return m, nil
 		}
 		m.done = true
 		return m, tea.Quit
-	case "up", "k":
-		m.cursor = max(m.cursor-1, 0)
-	case "down", "j":
-		m.cursor = min(m.cursor+1, len(rows)-1)
-	case "enter":
-		if len(rows) == 0 {
-			return m, nil
-		}
-		switch name := rows[m.cursor]; name {
+	case list.Choose:
+		name := rows[m.list.At]
+		m.list = list.List{}
+		switch name {
 		case otherRow:
 			m.other = true
-			m.cursor = 0
 		case chatgptName:
 			m.SignIn = true
 			m.done = true
 			return m, tea.Quit
 		default:
 			m.provider = name
-			m.cursor = 0
 			// Ollama takes a URL; everything else a key for the Keychain,
 			// or the environment variable already set.
 			m.keyMethod = "keychain"
@@ -296,7 +297,7 @@ func (m wizardModel) handleEnterValueKey(msg tea.KeyPressMsg) (tea.Model, tea.Cm
 	switch msg.String() {
 	case "esc":
 		m.input.Blur()
-		m.cursor = 0
+		m.list = list.List{}
 		m.step = wizPickProvider
 	case "enter":
 		if m.usesDetectedEnv() {
@@ -320,81 +321,50 @@ func (m wizardModel) handleEnterValueKey(msg tea.KeyPressMsg) (tea.Model, tea.Cm
 }
 
 func (m wizardModel) handlePickModelKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
-	n := len(m.apiModels)
-	from, to := look.Window(m.cursor, n, listRows)
-	switch numberKey(msg.String(), &m.cursor, n, from, to) {
-	case "q":
-		m.done = true
-		return m, tea.Quit
-	case "b", "esc":
-		m.cursor = 0
+	switch m.list.Key(msg, modelNames(m.apiModels)) {
+	case list.Back:
+		m.list = list.List{}
 		m.step = wizEnterValue
 		m.backToField()
-	case "up", "k":
-		if m.cursor > 0 {
-			m.cursor--
-		}
-	case "down", "j":
-		if m.cursor < len(m.apiModels)-1 {
-			m.cursor++
-		}
-	case "enter", " ":
-		m.modelID = m.apiModels[m.cursor].ID
+	case list.Choose:
+		m.modelID = m.apiModels[m.list.At].ID
 		if m.askTheme {
 			m.step = wizPickTheme
-			m.cursor = themeIndex(m.themeName)
+			m.list = themeList(m.themeName)
 			return m, nil
 		}
 		m.saveConfig()
 		m.step = wizDone
 	}
-
 	return m, nil
 }
 
 // handlePickThemeKey moves through the themes, showing each on the whole
 // screen; enter saves the setup with the one shown.
 func (m wizardModel) handlePickThemeKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
-	all := theme.All()
-	n := len(all)
-	from, to := look.Window(m.cursor, n, listRows)
-	switch numberKey(msg.String(), &m.cursor, n, from, to) {
-	case "q":
-		m.done = true
-		return m, tea.Quit
-	case "esc":
+	action := m.list.Key(msg, themeLabels())
+	if action == list.Back {
 		m.step = wizPickModel
-		m.cursor = max(slices.IndexFunc(m.apiModels, func(md provider.Model) bool { return md.ID == m.modelID }), 0)
-		return m, nil
-	case "up", "k":
-		m.cursor = max(m.cursor-1, 0)
-	case "down", "j":
-		m.cursor = min(m.cursor+1, n-1)
-	case "enter", " ":
-		m.saveConfig()
-		m.step = wizDone
-		return m, nil
-	default:
+		m.list = modelList(m.apiModels, m.modelID)
 		return m, nil
 	}
-	m.themeName = all[m.cursor].Name
+	m.themeName = theme.All()[m.list.At].Name
 	m.styles = newStylesForTheme(m.hasDarkBg, m.themeName)
+	if action == list.Choose {
+		m.saveConfig()
+		m.step = wizDone
+	}
 	return m, nil
 }
 
 func (m wizardModel) handleErrKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
-	switch msg.String() {
-	case "q":
-		m.done = true
-		return m, tea.Quit
-	case "b", "esc":
-		m.cursor = 0
+	if msg.String() == "esc" {
+		m.list = list.List{}
 		m.step = m.errBack
 		if m.step == wizEnterValue {
 			m.backToField()
 		}
 	}
-
 	return m, nil
 }
 
@@ -476,18 +446,20 @@ func (m wizardModel) renderInner(w int) string {
 		if other && len(rows) > 0 {
 			p.Title = "Other providers"
 		}
-		items := make([]look.Item, len(rows))
-		for i, name := range rows {
-			title, desc := wizardRowText(name)
-			items[i] = look.Item{Title: title, Desc: desc}
-			if name != otherRow && envVarDetected(name) {
-				items[i].Badge = "✓ " + config.DefaultEnvVar(name) + " is set"
-			}
-		}
-		p.Body = s.List(items, m.cursor, 0, len(items))
 		if len(rows) == 0 {
 			p.Body = []string{s.Faint.Render("Every provider is set up.")}
+			break
 		}
+		titles := wizardTitles(rows)
+		p.Body = m.list.View(s, titles, func(i int) look.Item {
+			title, desc := wizardRowText(rows[i])
+			it := look.Item{Title: title, Desc: desc}
+			if rows[i] != otherRow && envVarDetected(rows[i]) {
+				it.Badge = "✓ " + config.DefaultEnvVar(rows[i]) + " is set"
+			}
+			return it
+		})
+		p.Hints = m.list.Hints(titles)
 
 	case wizEnterValue:
 		p.Title, p.Sub = "Connect "+providerDisplay(m.provider), m.enterHint
@@ -506,22 +478,13 @@ func (m wizardModel) renderInner(w int) string {
 
 	case wizPickModel:
 		p.Title, p.Sub = "Model", providerDisplay(m.provider)
-		from, to := look.Window(m.cursor, len(m.apiModels), listRows)
-		items := make([]look.Item, 0, to-from)
-		for _, mod := range m.apiModels[from:to] {
-			items = append(items, look.Item{Title: cmp.Or(mod.DisplayName, mod.ID)})
-		}
-		p.Body = s.List(items, m.cursor-from, from, len(m.apiModels))
+		p.Body = viewModels(s, m.list, m.apiModels, "")
+		p.Hints = m.list.Hints(modelNames(m.apiModels))
 
 	case wizPickTheme:
 		p.Title = "Theme"
-		all := theme.All()
-		from, to := look.Window(m.cursor, len(all), listRows)
-		items := make([]look.Item, 0, to-from)
-		for _, t := range all[from:to] {
-			items = append(items, look.Item{Title: t.Label, Swatch: s.Swatches(t)})
-		}
-		p.Body = s.List(items, m.cursor-from, from, len(all))
+		p.Body = viewThemes(s, m.list, "")
+		p.Hints = m.list.Hints(themeLabels())
 
 	case wizDone:
 		p.Title = "Connected"

@@ -4,6 +4,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/matteo-psnt/termwise/internal/allowlist"
+	"github.com/matteo-psnt/termwise/internal/tui/list"
 	"github.com/matteo-psnt/termwise/internal/tui/look"
 )
 
@@ -21,14 +22,11 @@ var approvalKeys = keymap{
 }
 
 func (approvalMode) handleKey(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
-	switch msg.String() {
-	case "up", "left":
-		m.pending.choice = 0
+	if d := list.StepAcross(msg.String()); d != 0 {
+		m.pending.choice = min(max(m.pending.choice+d, 0), len(approvalActions)-1)
 		return m, nil
-	case "down", "right":
-		m.pending.choice = 1
-		return m, nil
-	case "enter":
+	}
+	if msg.String() == "enter" {
 		return approvalKeys[m.pending.choice].run(m)
 	}
 	newM, cmd, _ := approvalKeys.handle(m, msg)

@@ -1,8 +1,11 @@
 package configui
 
 import (
+	"slices"
+
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/matteo-psnt/termwise/internal/tui/list"
 	"github.com/matteo-psnt/termwise/internal/tui/look"
 )
 
@@ -11,7 +14,7 @@ type enumPickerModel struct {
 	label   string
 	current string
 	options []string
-	cursor  int
+	list    list.List
 
 	result    string
 	done      bool
@@ -19,19 +22,12 @@ type enumPickerModel struct {
 }
 
 func newEnumPicker(label, current string, options []string, styles configStyles) enumPickerModel {
-	cursor := 0
-	for i, opt := range options {
-		if opt == current {
-			cursor = i
-			break
-		}
-	}
 	return enumPickerModel{
 		styles:  styles,
 		label:   label,
 		current: current,
 		options: options,
-		cursor:  cursor,
+		list:    list.List{At: max(slices.Index(options, current), 0)},
 	}
 }
 
@@ -42,21 +38,12 @@ func (m enumPickerModel) Update(msg tea.Msg) (enumPickerModel, tea.Cmd) {
 	if !ok {
 		return m, nil
 	}
-	n := len(m.options)
-	switch numberKey(key.String(), &m.cursor, n, 0, n) {
-	case "esc", "b":
+	switch m.list.Key(key, m.options) {
+	case list.Back:
 		m.cancelled = true
 		m.done = true
-	case "up", "k":
-		if m.cursor > 0 {
-			m.cursor--
-		}
-	case "down", "j":
-		if m.cursor < len(m.options)-1 {
-			m.cursor++
-		}
-	case "enter", " ":
-		m.result = m.options[m.cursor]
+	case list.Choose:
+		m.result = m.options[m.list.At]
 		m.done = true
 	}
 	return m, nil
@@ -64,9 +51,8 @@ func (m enumPickerModel) Update(msg tea.Msg) (enumPickerModel, tea.Cmd) {
 
 func (m enumPickerModel) View(w int) string {
 	s := m.styles.look
-	items := make([]look.Item, len(m.options))
-	for i, opt := range m.options {
-		items[i] = look.Item{Title: opt, Current: opt == m.current}
-	}
-	return s.Panel(look.Panel{Title: m.label, Body: s.List(items, m.cursor, 0, len(items))}, w)
+	body := m.list.View(s, m.options, func(i int) look.Item {
+		return look.Item{Title: m.options[i], Current: m.options[i] == m.current}
+	})
+	return s.Panel(look.Panel{Title: m.label, Body: body, Hints: m.list.Hints(m.options)}, w)
 }

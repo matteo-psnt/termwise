@@ -6,6 +6,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/matteo-psnt/termwise/internal/tty"
+	"github.com/matteo-psnt/termwise/internal/tui/list"
 	"github.com/matteo-psnt/termwise/internal/tui/look"
 )
 
@@ -38,14 +39,11 @@ func (commandProposalMode) handleKey(m Model, msg tea.KeyPressMsg) (tea.Model, t
 	if m.proposal.telling {
 		return m.whyNotKey(msg)
 	}
-	switch msg.String() {
-	case "up", "left":
-		m.proposal.at = max(m.proposal.at-1, 0)
+	if d := list.StepAcross(msg.String()); d != 0 {
+		m.proposal.at = min(max(m.proposal.at+d, 0), len(proposalActions)-1)
 		return m, nil
-	case "down", "right":
-		m.proposal.at = min(m.proposal.at+1, len(proposalActions)-1)
-		return m, nil
-	case "enter":
+	}
+	if msg.String() == "enter" {
 		return commandProposalKeys[m.proposal.at].run(m)
 	}
 	newM, cmd, _ := commandProposalKeys.handle(m, msg)

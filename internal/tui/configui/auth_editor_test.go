@@ -120,7 +120,7 @@ func TestSwitchingToADetectedVariableSkipsTheField(t *testing.T) {
 	useFakeProvider(t, "k")
 	t.Setenv("FAKE_API_KEY", "k")
 	m := newAuthEditor("fake", config.ProviderConfig{Auth: "keychain"}, newStylesForTheme(true, ""))
-	m.methodCursor = 0 // env
+	m.methods.At = 0 // env
 	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	if m.step != authStepVerify {
 		t.Errorf("step = %v, want the check to start", m.step)

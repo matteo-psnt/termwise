@@ -1,16 +1,19 @@
 package configui
 
 import (
+	"slices"
+
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/matteo-psnt/termwise/internal/theme"
+	"github.com/matteo-psnt/termwise/internal/tui/list"
 	"github.com/matteo-psnt/termwise/internal/tui/look"
 )
 
 type themePickerModel struct {
 	styles    configStyles
 	hasDarkBg bool
-	cursor    int
+	list      list.List
 	prev      string // original theme name, restored on cancel
 
 	result    string
@@ -22,19 +25,13 @@ func newThemePicker(current string, hasDarkBg bool, styles configStyles) themePi
 	return themePickerModel{
 		styles:    styles,
 		hasDarkBg: hasDarkBg,
-		cursor:    themeIndex(current),
+		list:      themeList(current),
 		prev:      theme.Normalize(current),
 	}
 }
 
 // PreviewName returns the theme name currently under the cursor.
-func (m themePickerModel) PreviewName() string {
-	palettes := theme.All()
-	if m.cursor >= 0 && m.cursor < len(palettes) {
-		return palettes[m.cursor].Name
-	}
-	return m.prev
-}
+func (m themePickerModel) PreviewName() string { return theme.All()[m.list.At].Name }
 
 func (themePickerModel) Init() tea.Cmd { return nil }
 
@@ -43,47 +40,43 @@ func (m themePickerModel) Update(msg tea.Msg) (themePickerModel, tea.Cmd) {
 	if !ok {
 		return m, nil
 	}
-	palettes := theme.All()
-	n := len(palettes)
-	from, to := look.Window(m.cursor, n, listRows)
-	switch numberKey(key.String(), &m.cursor, n, from, to) {
-	case "esc", "b":
+	switch m.list.Key(key, themeLabels()) {
+	case list.Back:
 		m.cancelled = true
 		m.done = true
-	case "up", "k":
-		if m.cursor > 0 {
-			m.cursor--
-			m.styles = newStylesForTheme(m.hasDarkBg, palettes[m.cursor].Name)
-		}
-	case "down", "j":
-		if m.cursor < len(palettes)-1 {
-			m.cursor++
-			m.styles = newStylesForTheme(m.hasDarkBg, palettes[m.cursor].Name)
-		}
-	case "enter", " ":
-		m.result = palettes[m.cursor].Name
+	case list.Choose:
+		m.result = m.PreviewName()
 		m.done = true
+	default:
+		m.styles = newStylesForTheme(m.hasDarkBg, m.PreviewName())
 	}
 	return m, nil
 }
 
 func (m themePickerModel) View(w int) string {
 	s := m.styles.look
-	palettes := theme.All()
-	items := make([]look.Item, len(palettes))
-	for i, p := range palettes {
-		items[i] = look.Item{Title: p.Label, Swatch: s.Swatches(p), Current: p.Name == m.prev}
-	}
-	from, to := look.Window(m.cursor, len(items), listRows)
-	return s.Panel(look.Panel{Title: "Theme", Body: s.List(items[from:to], m.cursor-from, from, len(items))}, w)
+	return s.Panel(look.Panel{Title: "Theme", Body: viewThemes(s, m.list, m.prev), Hints: m.list.Hints(themeLabels())}, w)
 }
 
-func themeIndex(name string) int {
+// themeList is the list of themes with the cursor on name.
+func themeList(name string) list.List {
 	name = theme.Normalize(name)
-	for i, p := range theme.All() {
-		if p.Name == name {
-			return i
-		}
+	at := slices.IndexFunc(theme.All(), func(p theme.Palette) bool { return p.Name == name })
+	return list.List{At: max(at, 0), Height: listRows}
+}
+
+func themeLabels() []string {
+	var out []string
+	for _, p := range theme.All() {
+		out = append(out, p.Label)
 	}
-	return 0
+	return out
+}
+
+// viewThemes draws the themes with their colors as swatches, marking current.
+func viewThemes(s look.Styles, l list.List, current string) []string {
+	all := theme.All()
+	return l.View(s, themeLabels(), func(i int) look.Item {
+		return look.Item{Title: all[i].Label, Swatch: s.Swatches(all[i]), Current: all[i].Name == current}
+	})
 }

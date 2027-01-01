@@ -8,6 +8,7 @@ import (
 
 	"github.com/matteo-psnt/termwise/internal/config"
 	"github.com/matteo-psnt/termwise/internal/theme"
+	"github.com/matteo-psnt/termwise/internal/tui/list"
 )
 
 // ---------------------------------------------------------------------------
@@ -193,16 +194,15 @@ func (m editorModel) updateAddWizard(msg tea.Msg) (tea.Model, tea.Cmd) {
 // ---------------------------------------------------------------------------
 
 func (m editorModel) handleNormalKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+	if d := list.Step(msg.String()); d != 0 {
+		return m.moveCursor(d), nil
+	}
 	switch msg.String() {
 	case "q":
 		return m.saveAndQuit()
 	case "esc":
 		return m.revertToSnapshot()
-	case "up", "k":
-		return m.moveCursor(-1), nil
-	case "down", "j":
-		return m.moveCursor(1), nil
-	case "enter", " ":
+	case "enter":
 		return m.activateRow()
 	}
 	return m, nil

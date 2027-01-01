@@ -30,9 +30,7 @@ func themeOptions(s look.Styles) []slashOption {
 // through to the model as an ordinary prompt.
 func runTheme(m Model, args []string) (tea.Model, tea.Cmd) {
 	if len(args) == 0 {
-		p := newSlashPicker("/theme", "Theme", "", themeOptions(m.renderer.look), m.themeName)
-		p.filterable = true
-		return m.openSlashPicker(p)
+		return m.openSlashPicker(newSlashPicker("/theme", "Theme", "", themeOptions(m.renderer.look), m.themeName))
 	}
 	name := theme.Normalize(args[0])
 	if !theme.IsValid(name) {

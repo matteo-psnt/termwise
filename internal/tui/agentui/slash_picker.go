@@ -1,11 +1,11 @@
 package agentui
 
 import (
-	"strconv"
-	"strings"
+	"slices"
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/matteo-psnt/termwise/internal/tui/list"
 	"github.com/matteo-psnt/termwise/internal/tui/look"
 )
 
@@ -41,12 +41,9 @@ type slashPicker struct {
 	title    string
 	subtitle string
 	options  []slashOption
-	cursor   int    // index into visible()
+	list     list.List
 	current  string // the option Value matching today's setting
 
-	// filterable lets typing narrow the list.
-	filterable bool
-	filter     string
 	// session offers s to apply the choice to this session only.
 	session bool
 	// slider draws the options as a row moved with ←/→, for /effort.
@@ -62,35 +59,34 @@ const moreLabel = "Choose another model…"
 
 func newSlashPicker(cmd, title, subtitle string, options []slashOption, current string) slashPicker {
 	p := slashPicker{cmd: cmd, title: title, subtitle: subtitle, options: options, current: current}
-	p.cursor = p.indexOf(current)
+	p.list = p.listAt(current)
 	return p
 }
 
-// indexOf returns the visible row holding value, or 0.
-func (p slashPicker) indexOf(value string) int {
-	for i, opt := range p.visible() {
-		if opt.Value == value {
-			return i
-		}
-	}
-	return 0
+// listAt is a fresh list with its cursor on value, or on the first row.
+func (p slashPicker) listAt(value string) list.List {
+	at := slices.IndexFunc(p.rows(), func(o slashOption) bool { return o.Value == value })
+	return list.List{At: max(at, 0), Height: pickerRows}
 }
 
-// visible is the rows on screen now: the full list when it is open, the
-// options narrowed by the filter, and the "more" row when there is one.
-func (p slashPicker) visible() []slashOption {
-	src := p.options
+// rows is what there is to pick from now: the full list when it is open, or
+// the options and the "more" row when there is one.
+func (p slashPicker) rows() []slashOption {
 	if p.moreOpen {
-		src = p.more
+		return p.more
 	}
-	var out []slashOption
-	for _, opt := range src {
-		if p.filter == "" || strings.Contains(strings.ToLower(opt.Label+" "+opt.Value), strings.ToLower(p.filter)) {
-			out = append(out, opt)
-		}
+	if p.more != nil {
+		return append(slices.Clone(p.options), slashOption{Label: moreLabel})
 	}
-	if p.more != nil && !p.moreOpen {
-		out = append(out, slashOption{Label: moreLabel})
+	return p.options
+}
+
+// rowTexts is what each row is filtered by.
+func (p slashPicker) rowTexts() []string {
+	rows := p.rows()
+	out := make([]string, len(rows))
+	for i, o := range rows {
+		out[i] = o.Label + " " + o.Value
 	}
 	return out
 }
@@ -98,11 +94,10 @@ func (p slashPicker) visible() []slashOption {
 // focused returns the Value under the cursor, or "" for none or the "more"
 // row.
 func (p slashPicker) focused() string {
-	rows := p.visible()
-	if p.cursor < 0 || p.cursor >= len(rows) {
-		return ""
+	if i, ok := p.list.Selected(p.rowTexts()); ok {
+		return p.rows()[i].Value
 	}
-	return rows[p.cursor].Value
+	return ""
 }
 
 // pickResult is what a key did to the picker.
@@ -115,74 +110,42 @@ type pickResult struct {
 
 // Update applies a key.
 func (p slashPicker) Update(msg tea.KeyPressMsg) (slashPicker, pickResult) {
-	rows := p.visible()
-	n := len(rows)
-	k := msg.String()
-	switch {
-	case k == "up" || k == "ctrl+p" || (p.slider && k == "left"):
-		p.cursor = max(p.cursor-1, 0)
-	case k == "down" || k == "ctrl+n" || (p.slider && k == "right"):
-		p.cursor = min(p.cursor+1, max(n-1, 0))
-	case k == "esc":
-		if p.moreOpen {
-			p.moreOpen = false
-			p.filter = ""
-			p.cursor = len(p.visible()) - 1
+	key := msg.String()
+	if p.slider {
+		if d := list.StepAcross(key); d != 0 {
+			p.list.At = min(max(p.list.At+d, 0), len(p.options)-1)
 			return p, pickResult{}
 		}
-		return p, pickResult{cancelled: true}
-	case k == "enter":
-		return p.choose(p.cursor, false)
-	case k == "s" && p.session:
-		return p.choose(p.cursor, true)
-	case k == "backspace" && p.filterable:
-		if p.filter != "" {
-			r := []rune(p.filter)
-			p.filter = string(r[:len(r)-1])
-			p.cursor = p.indexOf(p.current)
+	}
+	if key == "s" && p.session && !p.list.Filtering() {
+		return p.choose(true)
+	}
+	switch p.list.Key(msg, p.rowTexts()) {
+	case list.Back:
+		if !p.moreOpen {
+			return p, pickResult{cancelled: true}
 		}
-	case p.filterable && msg.Text != "" && (msg.Mod == 0 || msg.Mod == tea.ModShift):
-		p.typeFilter(msg.Text)
-	default:
-		if d, ok := p.digitRow(k, n); ok {
-			if p.slider {
-				p.cursor = d - 1
-				return p, pickResult{}
-			}
-			return p.choose(d-1, false)
+		p.moreOpen = false
+		p.list = list.List{At: len(p.options), Height: pickerRows}
+	case list.Choose:
+		// On the slider a digit only moves.
+		if !p.slider || key == "enter" {
+			return p.choose(false)
 		}
 	}
 	return p, pickResult{}
 }
 
-// typeFilter adds text to the filter and moves to its first match.
-func (p *slashPicker) typeFilter(text string) {
-	p.filter += text
-	p.cursor = 0
-}
-
-// digitRow reads k as a row number 1–9 among n rows, if that row is on
-// screen.
-func (p slashPicker) digitRow(k string, n int) (int, bool) {
-	d, err := strconv.Atoi(k)
-	from, to := look.Window(p.cursor, n, pickerRows)
-	return d, err == nil && d >= 1 && d <= min(n, 9) && d-1 >= from && d-1 < to
-}
-
-// choose acts on row i: opens the full list for the "more" row, otherwise
-// returns its value.
-func (p slashPicker) choose(i int, session bool) (slashPicker, pickResult) {
-	rows := p.visible()
-	if i < 0 || i >= len(rows) {
-		return p, pickResult{}
-	}
-	if p.more != nil && !p.moreOpen && i == len(rows)-1 {
+// choose takes the row under the cursor: it opens the full list for the "more"
+// row, otherwise it returns the row's value.
+func (p slashPicker) choose(session bool) (slashPicker, pickResult) {
+	value := p.focused()
+	if p.more != nil && !p.moreOpen && p.list.At == len(p.options) {
 		p.moreOpen = true
-		p.filter = ""
-		p.cursor = p.indexOf(p.current)
+		p.list = p.listAt(p.current)
 		return p, pickResult{}
 	}
-	return p, pickResult{value: rows[i].Value, submitted: !session, session: session}
+	return p, pickResult{value: value, submitted: !session, session: session}
 }
 
 // View renders the picker in the input row.
@@ -197,33 +160,26 @@ func (p slashPicker) View(r Renderer) string {
 		title = "All models"
 	}
 	panel := look.Panel{Title: title, Sub: p.subtitle}
-	rows := p.visible()
+	rows, texts := p.rows(), p.rowTexts()
 	if p.slider {
 		labels := make([]string, len(rows))
 		for i, o := range rows {
 			labels[i] = o.Label
 		}
-		panel.Body = s.Slider(labels, p.cursor)
+		panel.Body = s.Slider(labels, p.list.At)
 	} else {
-		if p.filter != "" {
-			panel.Body = append(panel.Body, s.Faint.Render("Filter: ")+s.Input(p.filter, "", true), "")
-		}
-		if len(rows) == 0 {
-			panel.Body = append(panel.Body, s.Faint.Render("Nothing matches."))
-		}
-		from, to := look.Window(p.cursor, len(rows), pickerRows)
-		items := make([]look.Item, 0, to-from)
-		for _, o := range rows[from:to] {
-			items = append(items, look.Item{Title: o.Label, Desc: o.Detail, Badge: o.Badge, Swatch: o.Swatch, Current: o.Value != "" && o.Value == p.current})
-		}
-		panel.Body = append(panel.Body, s.List(items, p.cursor-from, from, len(rows))...)
+		panel.Body = p.list.View(s, texts, func(i int) look.Item {
+			o := rows[i]
+			return look.Item{Title: o.Label, Desc: o.Detail, Badge: o.Badge, Swatch: o.Swatch, Current: o.Value != "" && o.Value == p.current}
+		})
 	}
 	if p.session {
-		panel.Hints = []string{"enter", "use as default", "s", "use for this session"}
+		panel.Hints = []string{"enter", "use as default"}
+		if !p.list.Filtering() {
+			panel.Hints = append(panel.Hints, "s", "use for this session")
+		}
 	}
-	if p.filterable && p.filter == "" {
-		panel.Hints = append(panel.Hints, "type", "filter")
-	}
+	panel.Hints = append(panel.Hints, p.list.Hints(texts)...)
 	return s.Panel(panel, w)
 }
 

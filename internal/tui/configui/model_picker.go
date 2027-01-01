@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"slices"
 	"time"
 
 	"charm.land/bubbles/v2/spinner"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/matteo-psnt/termwise/internal/config"
 	"github.com/matteo-psnt/termwise/internal/provider"
+	"github.com/matteo-psnt/termwise/internal/tui/list"
 	"github.com/matteo-psnt/termwise/internal/tui/look"
 )
 
@@ -23,7 +25,7 @@ type modelPickerModel struct {
 	pc       config.ProviderConfig
 	newKey   string // the provider's key when it is not in the keychain yet
 	models   []provider.Model
-	cursor   int
+	list     list.List
 	loading  bool
 	err      string
 
@@ -68,35 +70,17 @@ func (m modelPickerModel) Update(msg tea.Msg) (modelPickerModel, tea.Cmd) {
 			return m, nil
 		}
 		m.models = msg.models
-		m.cursor = 0
-		for i, mod := range m.models {
-			if mod.ID == m.pc.Model {
-				m.cursor = i
-				break
-			}
-		}
+		m.list = modelList(m.models, m.pc.Model)
 		return m, nil
 
-	case tea.KeyMsg:
-		n := len(m.models)
-		from, to := look.Window(m.cursor, n, listRows)
-		switch numberKey(msg.String(), &m.cursor, n, from, to) {
-		case "esc", "b":
+	case tea.KeyPressMsg:
+		switch m.list.Key(msg, modelNames(m.models)) {
+		case list.Back:
 			m.cancelled = true
 			m.done = true
-		case "up", "k":
-			if m.cursor > 0 {
-				m.cursor--
-			}
-		case "down", "j":
-			if m.cursor < len(m.models)-1 {
-				m.cursor++
-			}
-		case "enter", " ":
-			if !m.loading && m.err == "" && len(m.models) > 0 {
-				m.selected = m.models[m.cursor].ID
-				m.done = true
-			}
+		case list.Choose:
+			m.selected = m.models[m.list.At].ID
+			m.done = true
 		}
 	}
 	return m, nil
@@ -111,14 +95,32 @@ func (m modelPickerModel) View(w int) string {
 	case m.err != "":
 		p.Body = []string{s.State(look.Failed, ansi.Wrap(m.err, look.Inner(w)-2, ""), "")}
 	default:
-		from, to := look.Window(m.cursor, len(m.models), listRows)
-		items := make([]look.Item, 0, to-from)
-		for _, mod := range m.models[from:to] {
-			items = append(items, look.Item{Title: cmp.Or(mod.DisplayName, mod.ID), Current: mod.ID == m.pc.Model})
-		}
-		p.Body = s.List(items, m.cursor-from, from, len(m.models))
+		p.Body = viewModels(s, m.list, m.models, m.pc.Model)
+		p.Hints = m.list.Hints(modelNames(m.models))
 	}
 	return s.Panel(p, w)
+}
+
+// modelList is the list of models with the cursor on the one with id.
+func modelList(models []provider.Model, id string) list.List {
+	at := slices.IndexFunc(models, func(m provider.Model) bool { return m.ID == id })
+	return list.List{At: max(at, 0), Height: listRows}
+}
+
+func modelNames(models []provider.Model) []string {
+	out := make([]string, len(models))
+	for i, m := range models {
+		out[i] = cmp.Or(m.DisplayName, m.ID)
+	}
+	return out
+}
+
+// viewModels draws the models, marking the one with the id current.
+func viewModels(s look.Styles, l list.List, models []provider.Model, current string) []string {
+	names := modelNames(models)
+	return l.View(s, names, func(i int) look.Item {
+		return look.Item{Title: names[i], Current: models[i].ID == current}
+	})
 }
 
 // providerDisplay is a provider's display name, or its id when unknown.
