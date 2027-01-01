@@ -219,6 +219,10 @@ func (m wizardModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (m wizardModel) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+	if msg.String() == "ctrl+c" {
+		m.done = true
+		return m, tea.Quit
+	}
 	switch m.step {
 	case wizPickProvider:
 		return m.handlePickProviderKey(msg)
@@ -241,7 +245,7 @@ func (m wizardModel) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 func (m wizardModel) handlePickProviderKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	rows := m.wizardRows()
 	switch numberKey(msg.String(), &m.cursor, len(rows), 0, len(rows)) {
-	case "q", "ctrl+c":
+	case "q":
 		m.done = true
 		return m, tea.Quit
 	case "esc":
@@ -287,9 +291,6 @@ func (m wizardModel) handlePickProviderKey(msg tea.KeyPressMsg) (tea.Model, tea.
 
 func (m wizardModel) handleEnterValueKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	switch msg.String() {
-	case "ctrl+c":
-		m.done = true
-		return m, tea.Quit
 	case "esc":
 		m.input.Blur()
 		m.cursor = 0
@@ -319,7 +320,7 @@ func (m wizardModel) handlePickModelKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd
 	n := len(m.apiModels)
 	from, to := look.Window(m.cursor, n, listRows)
 	switch numberKey(msg.String(), &m.cursor, n, from, to) {
-	case "q", "ctrl+c":
+	case "q":
 		m.done = true
 		return m, tea.Quit
 	case "b", "esc":
@@ -355,7 +356,7 @@ func (m wizardModel) handlePickThemeKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd
 	n := len(all)
 	from, to := look.Window(m.cursor, n, listRows)
 	switch numberKey(msg.String(), &m.cursor, n, from, to) {
-	case "q", "ctrl+c":
+	case "q":
 		m.done = true
 		return m, tea.Quit
 	case "esc":
@@ -380,7 +381,7 @@ func (m wizardModel) handlePickThemeKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd
 
 func (m wizardModel) handleErrKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	switch msg.String() {
-	case "q", "ctrl+c":
+	case "q":
 		m.done = true
 		return m, tea.Quit
 	case "b", "esc":

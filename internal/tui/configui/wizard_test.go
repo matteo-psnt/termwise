@@ -102,3 +102,12 @@ func TestAddProviderSkipsTheThemeStep(t *testing.T) {
 		t.Fatalf("step = %v, theme = %q", m.step, m.Result.Settings.Theme)
 	}
 }
+
+func TestCtrlCQuitsTheWizardWhileItChecks(t *testing.T) {
+	m := newWizardModel(true, "default")
+	m.step = wizWorking
+	got, cmd := m.Update(tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl})
+	if !got.(wizardModel).done || cmd == nil {
+		t.Error("ctrl+c did nothing")
+	}
+}
