@@ -156,7 +156,7 @@ func (m *Model) applyEvent(ev agent.Event) tea.Cmd {
 		m.finishGeneration()
 		m.clearPendingTool()
 		m.state = stateIdle
-		m.appendThreadEntries(ErrorEntry{Content: providerErrMsg(ev.Err)})
+		m.appendThreadEntries(ErrorEntry{Content: ev.Err.Error()})
 		m.logExchange(history.ExchangeKindError, ev.Err.Error(), 0, nil)
 		m.saveSession()
 		return m.sendQueued()

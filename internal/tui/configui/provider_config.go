@@ -2,6 +2,7 @@ package configui
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -58,7 +59,12 @@ func checkAuth(ctx context.Context, providerName string, pc config.ProviderConfi
 			return nil, err
 		}
 	}
-	return config.FetchProviderModels(ctx, providerName, pc.Model, auth)
+	models, err := config.FetchProviderModels(ctx, providerName, pc.Model, auth)
+	var pe *provider.Error
+	if errors.As(err, &pe) && pe.Kind == provider.ErrAuth {
+		return nil, err // the usual advice for a bad key is to open this screen
+	}
+	return models, provider.Explain(providerName, pc.Model, err)
 }
 
 // listModels is the editor's model list: cached, unless newKey is set.

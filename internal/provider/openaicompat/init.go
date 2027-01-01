@@ -1,6 +1,10 @@
 package openaicompat
 
 import (
+	"context"
+	"net/url"
+	"strings"
+
 	"charm.land/fantasy"
 
 	"github.com/matteo-psnt/termwise/internal/provider"
@@ -33,10 +37,23 @@ func Register() {
 			DefaultEnvVar: p.defaultEnvVar,
 			NoAuth:        p.noAuth,
 			NewModel: func(cfg provider.Config) (fantasy.LanguageModel, error) {
-				return newModel(p.name, p.defaultURL, cfg)
+				return newModel(p.name, p.defaultURL, p.withAPIPath(cfg))
 			},
-			ListModels: listModels(p.name, p.defaultURL),
-			Options:    options(p.name),
+			ListModels: func(ctx context.Context, cfg provider.Config) ([]provider.Model, error) {
+				return listModels(p.name, p.defaultURL)(ctx, p.withAPIPath(cfg))
+			},
+			Options: options(p.name),
 		})
 	}
+}
+
+// withAPIPath completes the base URL of a self-hosted server given as just its
+// address, http://localhost:11434, with the path its API lives under.
+func (p compatProvider) withAPIPath(cfg provider.Config) provider.Config {
+	u, err := url.Parse(cfg.BaseURL)
+	if p.noAuth && err == nil && u.Host != "" && strings.Trim(u.Path, "/") == "" {
+		u.Path = "/v1"
+		cfg.BaseURL = u.String()
+	}
+	return cfg
 }

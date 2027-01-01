@@ -86,3 +86,23 @@ func TestListModelsNoAuthForOllama(t *testing.T) {
 		t.Fatalf("ms=%+v err=%v", ms, err)
 	}
 }
+
+// The setup screen asks for the server's address, which has no /v1.
+func TestOllamaAddressGetsTheAPIPath(t *testing.T) {
+	for _, p := range compatProviders {
+		for in, want := range map[string]string{
+			"":                           "",
+			"http://box:11434":           "http://box:11434/v1",
+			"http://box:11434/":          "http://box:11434/v1",
+			"http://box:11434/v1":        "http://box:11434/v1",
+			"https://host/ollama/api/v1": "https://host/ollama/api/v1",
+		} {
+			if !p.noAuth {
+				want = in
+			}
+			if got := p.withAPIPath(provider.Config{BaseURL: in}).BaseURL; got != want {
+				t.Errorf("%s %q -> %q, want %q", p.name, in, got, want)
+			}
+		}
+	}
+}

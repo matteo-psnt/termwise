@@ -7,10 +7,12 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"charm.land/fantasy"
 
 	"github.com/matteo-psnt/termwise/internal/agent/agenttest"
+	"github.com/matteo-psnt/termwise/internal/provider"
 )
 
 func runTestAsk(t *testing.T, m *agenttest.Model, llmJudge bool) finalOutput {
@@ -185,5 +187,34 @@ func mustJSON(t *testing.T, v any) string {
 func TestAskSessionIsCapped(t *testing.T) {
 	if got := newAskSession(runtimeContext{model: agenttest.New()}).Config().MaxSteps; got != askMaxSteps {
 		t.Errorf("MaxSteps = %d, want %d", got, askMaxSteps)
+	}
+}
+
+// A script may leave stdin open, and then waiting for it never ends.
+func TestAskReportsMissingSetupWithoutReadingStdin(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	for _, p := range provider.Catalog() {
+		if p.DefaultEnvVar != "" {
+			t.Setenv(p.DefaultEnvVar, "")
+		}
+	}
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer w.Close() //nolint:errcheck // Held open for the whole test.
+	saved := os.Stdin
+	os.Stdin = r
+	defer func() { os.Stdin = saved }()
+
+	done := make(chan error, 1)
+	go func() { done <- Ask(context.Background(), "hi") }()
+	select {
+	case err := <-done:
+		if err == nil || !strings.Contains(err.Error(), "no configuration found") {
+			t.Errorf("err = %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("still waiting for stdin")
 	}
 }

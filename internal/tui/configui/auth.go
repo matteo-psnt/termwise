@@ -15,7 +15,7 @@ var authMethods = []struct {
 	label string
 }{
 	{"env", "Environment variable"},
-	{"keychain", "macOS Keychain"},
+	{"keychain", "System keychain"},
 	{"cmd", "Shell command"},
 }
 
@@ -55,7 +55,7 @@ func buildAuthInputConfig(providerName, method string) authInputConfig {
 	case "keychain":
 		return authInputConfig{
 			Label:       "API key",
-			Hint:        "Saved in the macOS Keychain",
+			Hint:        "Saved in the system keychain",
 			Placeholder: "sk-...",
 			EchoMode:    textinput.EchoPassword,
 		}

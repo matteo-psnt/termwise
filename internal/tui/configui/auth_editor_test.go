@@ -159,3 +159,14 @@ func TestTypedAuthValuesAreTrimmed(t *testing.T) {
 		}
 	}
 }
+
+func TestRejectedKeyDoesNotAdviseOpeningThisScreen(t *testing.T) {
+	useFakeProvider(t, "good")
+	fakeList = func(provider.Config) ([]provider.Model, error) {
+		return nil, provider.NewError(provider.ErrAuth, "API key invalid or expired.", nil)
+	}
+	_, err := checkAuth(t.Context(), "fake", config.ProviderConfig{Auth: "keychain"}, "bad")
+	if err == nil || strings.Contains(err.Error(), "config`") {
+		t.Errorf("err = %v", err)
+	}
+}
