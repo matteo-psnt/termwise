@@ -53,11 +53,15 @@ func (m Model) historyForward() Model {
 
 // enterHistSearch switches to stateHistSearch and seeds the initial match list.
 func (m Model) enterHistSearch() Model {
-	m.histDraft = m.input.Value()
+	if m.histIdx < 0 {
+		m.histDraft = m.input.Value()
+	}
+	// Search takes over from up/down browsing, which saved the draft already.
+	m.histIdx = -1
 	m.histSearch = histSearchState{}
 	m.state = stateHistSearch
 	// Seed matches from current input value as query.
-	m.histSearch.query = m.histDraft
+	m.histSearch.query = m.input.Value()
 	m.histSearch.matches = m.filterHistory(m.histSearch.query)
 	m.histSearch.idx = 0
 	if len(m.histSearch.matches) > 0 {
