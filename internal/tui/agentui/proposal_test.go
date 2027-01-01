@@ -1,9 +1,11 @@
 package agentui
 
 import (
+	"strings"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/matteo-psnt/termwise/internal/agent"
 )
@@ -55,5 +57,16 @@ func TestApprovalEnterActsOnTheSelectedRow(t *testing.T) {
 	pressKeys(t, m, approvalMode{}, downKey, enterKey)
 	if d := <-reply; d.Approved {
 		t.Error("enter on Skip approved the command")
+	}
+}
+
+// The panel says where accepting sends the command.
+func TestProposalNamesItsDestination(t *testing.T) {
+	m := applyAll(newEventTestModel(t), agent.Done{Proposal: "kill 4121"})
+	for widget, want := range map[bool]string{false: "Copy this command?", true: "Put this command on your prompt?"} {
+		m.shellWidget = widget
+		if got := ansi.Strip(commandProposalMode{}.renderInputRow(m, 80)); !strings.Contains(got, want) {
+			t.Errorf("shellWidget = %v: panel lacks %q:\n%s", widget, want, got)
+		}
 	}
 }

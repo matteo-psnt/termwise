@@ -187,7 +187,8 @@ the interface.
 - **Read-only by default** — it never edits your files; `bash` is limited to
   read-only commands and temp-directory scratch, and anything else needs your
   approval.
-- **Terminal-native** — TUI commands can be pushed into your shell buffer;
+- **Terminal-native** — accepted commands land in your shell buffer from the
+  widget, or on your clipboard from `tw`, over SSH too if your terminal allows it;
   headless runs print to stdout and pipe like anything else.
 - **Minimal** — open the TUI when you want the context, use `tw ask` when you
   just want the answer.

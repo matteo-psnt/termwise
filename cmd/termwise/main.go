@@ -9,12 +9,15 @@ import (
 	"runtime/debug"
 	"strings"
 
+	"github.com/charmbracelet/x/ansi"
 	"github.com/spf13/cobra"
 
 	"github.com/matteo-psnt/termwise/internal/catalog"
 	"github.com/matteo-psnt/termwise/internal/cliname"
+	"github.com/matteo-psnt/termwise/internal/clipboard"
 	"github.com/matteo-psnt/termwise/internal/config"
 	_ "github.com/matteo-psnt/termwise/internal/provider/builtin"
+	"github.com/matteo-psnt/termwise/internal/tty"
 	"github.com/matteo-psnt/termwise/internal/tui/agentui"
 )
 
@@ -102,10 +105,7 @@ func main() {
 				return runShellWidget(sessionID, resume, args)
 			}
 
-			if len(args) == 0 {
-				return openTUI(sessionID, resume)
-			}
-			return openTUIWithPrompt(strings.Join(args, " "), sessionID, resume)
+			return openTUI(strings.Join(args, " "), sessionID, resume)
 		},
 		SilenceUsage:  true,
 		SilenceErrors: true,
@@ -138,20 +138,30 @@ func main() {
 	}
 }
 
-func openTUI(sessionID string, forceResume bool) error {
+func openTUI(initialPrompt string, sessionID string, forceResume bool) error {
 	rt, err := resolveTUIRuntime()
 	if err != nil {
 		return err
 	}
-	return agentui.Open(rt.providerName, rt.model, rt.modelID, rt.cfgPath, sessionID, forceResume)
+	command, err := agentui.Open(rt.providerName, rt.model, rt.modelID, rt.cfgPath, initialPrompt, sessionID, forceResume)
+	if err != nil {
+		return err
+	}
+	if command != "" {
+		copyCommand(command)
+	}
+	return nil
 }
 
-func openTUIWithPrompt(initialPrompt string, sessionID string, forceResume bool) error {
-	rt, err := resolveTUIRuntime()
-	if err != nil {
-		return err
+// copyCommand copies an accepted command and prints it, so it is not lost if
+// the copy never arrives: a terminal does not say whether it honored one.
+func copyCommand(command string) {
+	note := "Copied to clipboard"
+	if err := clipboard.Copy(command); err != nil {
+		note = "Sent to your terminal's clipboard"
 	}
-	return agentui.OpenWithPrompt(rt.providerName, rt.model, rt.modelID, rt.cfgPath, initialPrompt, sessionID, forceResume)
+	fmt.Println(tty.VisibleControls(command))
+	fmt.Fprintln(os.Stderr, ansi.SetSystemClipboard(command)+note)
 }
 
 type tuiRuntime struct {
