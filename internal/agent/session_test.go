@@ -420,3 +420,70 @@ func TestRunUnderMaxStepsFinishesNormally(t *testing.T) {
 		t.Fatalf("want Done with the reply")
 	}
 }
+
+// A step reaches the history only when it finishes. The model still has to
+// hear about the commands an interrupted one ran, or it may run them again.
+func TestRunCancelKeepsWhatRan(t *testing.T) {
+	bashCall := func(id, command string) agenttest.ToolCall {
+		return agenttest.ToolCall{ID: id, Name: "bash", Input: `{"command":"` + command + `"}`}
+	}
+	lastText := func(t *testing.T, s *Session) string {
+		t.Helper()
+		h := s.History()
+		tp, _ := fantasy.AsMessagePart[fantasy.TextPart](h[len(h)-1].Content[0])
+		return tp.Text
+	}
+
+	t.Run("at the next approval", func(t *testing.T) {
+		m := agenttest.New(agenttest.Step{ToolCalls: []agenttest.ToolCall{bashCall("1", "echo first"), bashCall("2", "echo second")}})
+		s := newTestSession(m, tools.HeadlessDefs)
+		cfg := s.Config()
+		cfg.NeedsApproval = func(c string) bool { return c == "echo second" }
+		s.Configure(cfg)
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		for e := range s.Run(ctx, "go") {
+			if _, ok := e.(NeedsApproval); ok {
+				cancel()
+			}
+		}
+		got := lastText(t, s)
+		if !strings.Contains(got, interruptedNote) || !strings.Contains(got, `echo first`+"\n"+`{"stdout":"first\n"`) {
+			t.Errorf("the command that ran is missing: %q", got)
+		}
+		if strings.Contains(got, "echo second") {
+			t.Errorf("a command that never ran is listed: %q", got)
+		}
+	})
+
+	t.Run("while one runs", func(t *testing.T) {
+		m := agenttest.New(agenttest.Step{ToolCalls: []agenttest.ToolCall{bashCall("1", "sleep 5"), bashCall("2", "echo second")}})
+		s := newTestSession(m, tools.HeadlessDefs)
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		for e := range s.Run(ctx, "go") {
+			if e, ok := e.(ToolStart); ok && e.ID == "2" {
+				time.AfterFunc(200*time.Millisecond, cancel)
+			}
+		}
+		got := lastText(t, s)
+		if !strings.Contains(got, "sleep 5\nstopped before it finished") || strings.Contains(got, "echo second") {
+			t.Errorf("history ends with %q", got)
+		}
+	})
+
+	t.Run("not repeated once recorded", func(t *testing.T) {
+		m := agenttest.New(
+			agenttest.Step{ToolCalls: []agenttest.ToolCall{bashCall("1", "echo first")}},
+			agenttest.Step{Err: errors.New("boom")},
+		)
+		s := newTestSession(m, tools.HeadlessDefs)
+		collect(t, s.Run(context.Background(), "go"), nil, nil)
+		if got := toolResultTexts(t, s.History()); len(got) != 1 {
+			t.Errorf("tool results = %q", got)
+		}
+		if got := lastText(t, s); strings.Contains(got, ranNote) {
+			t.Errorf("a recorded command is listed again: %q", got)
+		}
+	})
+}

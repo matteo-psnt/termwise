@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 
 	"charm.land/fantasy"
@@ -13,6 +14,9 @@ import (
 
 // interruptedNote follows a prompt whose run was cancelled.
 const interruptedNote = "[The user interrupted this request. Do not continue it unless asked again.]"
+
+// ranNote introduces the commands an unfinished step had already run.
+const ranNote = "[These commands had already run:]"
 
 // SessionConfig is everything a Session needs to talk to a model.
 type SessionConfig struct {
@@ -184,6 +188,7 @@ func (s *Session) run(ctx context.Context, prompt string, ch chan<- Event) {
 			s.history = dropOldToolOutput(s.history, 0, 0, dropped)
 			s.lastContext = used
 			s.mu.Unlock()
+			rs.takeRan() // their results are in the history now
 			emit(Usage{
 				Input:         int(u.InputTokens),
 				Output:        int(u.OutputTokens),
@@ -195,13 +200,23 @@ func (s *Session) run(ctx context.Context, prompt string, ch chan<- Event) {
 		},
 	})
 	if err != nil {
-		if errors.Is(err, context.Canceled) || ctx.Err() != nil {
+		cancelled := errors.Is(err, context.Canceled) || ctx.Err() != nil
+		var notes []string
+		if cancelled {
 			// The prompt stays in the history with no reply. Without a note
 			// the model reads it as still open and answers it alongside the
 			// next prompt.
+			notes = append(notes, interruptedNote)
+		}
+		if ran := rs.takeRan(); len(ran) > 0 {
+			notes = append(append(notes, ranNote), ran...)
+		}
+		if len(notes) > 0 {
 			s.mu.Lock()
-			s.history = append(s.history, fantasy.NewUserMessage(interruptedNote))
+			s.history = append(s.history, fantasy.NewUserMessage(strings.Join(notes, "\n\n")))
 			s.mu.Unlock()
+		}
+		if cancelled {
 			return
 		}
 		emit(Failed{Err: provider.MapError(err)})

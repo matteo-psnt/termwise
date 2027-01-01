@@ -24,6 +24,10 @@ type runState struct {
 
 	mu       sync.Mutex
 	proposal string
+	// ran describes the commands run in the step under way. The history only
+	// gets a step once it finishes, so a run that ends before then would
+	// leave the model unaware of what they changed.
+	ran []string
 }
 
 // tools wraps each configured tool definition as a fantasy tool. The
@@ -70,7 +74,27 @@ func (rs *runState) runBash(ctx context.Context, tc provider.ToolCall) (fantasy.
 			return fantasy.NewTextErrorResponse(reason), nil
 		}
 	}
-	return toResponse(tools.ExecuteBash(ctx, tc)), nil
+	if err := ctx.Err(); err != nil {
+		return fantasy.ToolResponse{}, err // cancelled before it could start
+	}
+	r := tools.ExecuteBash(ctx, tc)
+	outcome := r.Content
+	if ctx.Err() != nil {
+		outcome = "stopped before it finished; it may have done part of its work"
+	}
+	rs.mu.Lock()
+	rs.ran = append(rs.ran, cmd+"\n"+outcome)
+	rs.mu.Unlock()
+	return toResponse(r), nil
+}
+
+// takeRan returns the commands run since it was last called.
+func (rs *runState) takeRan() []string {
+	rs.mu.Lock()
+	defer rs.mu.Unlock()
+	ran := rs.ran
+	rs.ran = nil
+	return ran
 }
 
 func (rs *runState) runAsk(ctx context.Context, tc provider.ToolCall) (fantasy.ToolResponse, error) {
