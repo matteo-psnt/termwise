@@ -62,19 +62,22 @@ edits your shell's input buffer and the wrapper tags each terminal's session
 with its PID. So it does not exist until you add the integration and start a
 new shell.
 
-Add the line for your shell:
+```bash
+termwise init --install
+```
+
+This adds one line to the startup file of the shell in `$SHELL` and says which
+file it changed. For another shell, name it: `termwise init fish --install`.
+
+Or add the line yourself:
 
 ```bash
 eval "$(termwise init zsh)"     # ~/.zshrc
-eval "$(termwise init bash)"    # ~/.bashrc
+eval "$(termwise init bash)"    # ~/.bashrc, or ~/.bash_profile on macOS
 termwise init fish | source     # ~/.config/fish/config.fish
 ```
 
-Then reload — `tw` will not be defined in the shell you edited the file in:
-
-```bash
-exec $SHELL
-```
+Then open a new terminal — `tw` is not defined in the one you already have.
 
 That gives you the `tw` function and binds Ctrl+T. The key needs bash 4 or newer,
 so with the bash 3.2 that macOS ships you get `tw` without it. `termwise` on its
