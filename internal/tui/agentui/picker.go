@@ -77,22 +77,22 @@ func (p picker) Update(msg tea.KeyPressMsg) (picker, string, bool, bool) {
 	if msg.Text == "" {
 		return p, "", false, false
 	}
-	if p.onOther() {
-		p.otherText += msg.Text
-		return p, "", false, false
-	}
 	// A number picks (or, picking several, toggles) that option.
-	if n, err := strconv.Atoi(msg.Text); err == nil && n >= 1 && n <= len(p.options) {
+	if n, err := strconv.Atoi(msg.Text); err == nil && !p.onOther() && n >= 1 && n <= len(p.options) {
 		if p.multiSelect {
 			p.selected[n-1] = !p.selected[n-1]
 			return p, "", false, false
 		}
 		return p, p.options[n-1], true, false
 	}
-	// Typing anywhere else starts your own answer.
-	p.cursor = len(p.options)
-	p.otherText += msg.Text
+	p.typeAnswer(msg.Text)
 	return p, "", false, false
+}
+
+// typeAnswer adds text to your own answer, moving to its row from any other.
+func (p *picker) typeAnswer(text string) {
+	p.cursor = len(p.options)
+	p.otherText += text
 }
 
 func (p picker) enter() (picker, string, bool, bool) {

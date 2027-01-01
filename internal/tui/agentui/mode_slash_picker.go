@@ -35,11 +35,18 @@ func (slashPickerMode) handleKey(m Model, msg tea.KeyPressMsg) (tea.Model, tea.C
 		}
 		return cmd.Run(m, []string{res.value})
 	}
-	if after := updated.focused(); after != before && after != "" && cmd != nil && cmd.Preview != nil {
+	return m.previewFocused(before), nil
+}
+
+// previewFocused tries out the picker's row when it is not the one focused
+// before.
+func (m Model) previewFocused(before string) Model {
+	cmd := findSlashCommand(m.slashPicker.cmd)
+	if after := m.slashPicker.focused(); after != before && after != "" && cmd != nil && cmd.Preview != nil {
 		m = cmd.Preview(m, after)
 		m.refreshViewport()
 	}
-	return m, nil
+	return m
 }
 
 func (slashPickerMode) renderInputRow(m Model, _ int) string {
