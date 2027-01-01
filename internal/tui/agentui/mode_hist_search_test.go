@@ -11,9 +11,9 @@ import (
 func historyScreen(t *testing.T, prompts ...string) Model {
 	t.Helper()
 	m := newScreen(t, stateIdle)
-	m.promptHistory = history.NewPromptHistory(t.TempDir())
+	m.hist.prompts = history.NewPromptHistory(t.TempDir())
 	for _, p := range prompts {
-		if err := m.promptHistory.Push(p); err != nil {
+		if err := m.hist.prompts.Push(p); err != nil {
 			t.Fatal(err)
 		}
 	}

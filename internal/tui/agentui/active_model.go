@@ -9,12 +9,21 @@ import (
 	"github.com/matteo-psnt/termwise/internal/cliname"
 
 	tea "charm.land/bubbletea/v2"
+	"charm.land/fantasy"
 
 	"github.com/matteo-psnt/termwise/internal/catalog"
 	"github.com/matteo-psnt/termwise/internal/config"
 	"github.com/matteo-psnt/termwise/internal/history"
 	"github.com/matteo-psnt/termwise/internal/provider"
 )
+
+// activeModel is the model the conversation is on.
+type activeModel struct {
+	client        fantasy.LanguageModel
+	provider, id  string
+	effort        string
+	contextWindow int
+}
 
 // resumeModel switches to the provider and model a resumed session used, in
 // memory only: the default for new sessions stays as configured. When that
@@ -24,12 +33,12 @@ func (m *Model) resumeModel(s *history.Session) {
 	if s == nil || s.ProviderName == "" || s.ModelID == "" {
 		return
 	}
-	if s.ProviderName == m.providerName && s.ModelID == m.modelID {
+	if s.ProviderName == m.active.provider && s.ModelID == m.active.id {
 		return
 	}
 	if err := m.applyModel(s.ProviderName, s.ModelID); err != nil {
 		m.thread = append(m.thread, SystemEntry{Content: fmt.Sprintf(
-			"This conversation used %s, which isn't set up now; continuing on %s.", s.ModelID, m.modelID)})
+			"This conversation used %s, which isn't set up now; continuing on %s.", s.ModelID, m.active.id)})
 	}
 }
 
@@ -63,11 +72,11 @@ func (m *Model) applyModel(providerName, modelID string) error {
 		return fmt.Errorf("building model: %w", err)
 	}
 
-	m.model = model
-	m.providerName = providerName
-	m.modelID = modelID
-	m.effort = pc.Effort
-	m.contextWindow = contextWindowFor(providerName, modelID)
+	m.active.client = model
+	m.active.provider = providerName
+	m.active.id = modelID
+	m.active.effort = pc.Effort
+	m.active.contextWindow = contextWindowFor(providerName, modelID)
 	return nil
 }
 
@@ -84,17 +93,17 @@ func contextWindowFor(providerName, modelID string) int {
 // file as the selected provider and that provider's default model.
 func (m *Model) persistActiveModel() {
 	m.saveConfig(func(cfg *config.FileConfig) {
-		pc := cfg.Providers[m.providerName]
-		pc.Model = m.modelID
-		cfg.Providers[m.providerName] = pc
-		cfg.SelectedProvider = m.providerName
+		pc := cfg.Providers[m.active.provider]
+		pc.Model = m.active.id
+		cfg.Providers[m.active.provider] = pc
+		cfg.SelectedProvider = m.active.provider
 	})
 }
 
 func (m Model) modelShortName() string {
-	md, ok := catalog.Lookup(m.providerName, m.modelID)
+	md, ok := catalog.Lookup(m.active.provider, m.active.id)
 	if !ok {
-		return m.modelID
+		return m.active.id
 	}
 	return strings.TrimPrefix(md.Name, "Claude ")
 }

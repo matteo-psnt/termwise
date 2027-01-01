@@ -228,7 +228,7 @@ func TestInterruptStopsOpenToolRows(t *testing.T) {
 // as it ran.
 func TestToolPathsReadRelativeToTheProject(t *testing.T) {
 	m := newEventTestModel(t)
-	m.cwd = "/work/proj"
+	m.dir.full = "/work/proj"
 	m = applyAll(m,
 		agent.ToolStart{ID: "1", Name: "read", Detail: "/work/proj/a/b.go"},
 		agent.ToolStart{ID: "2", Name: "bash", Detail: "cat /work/proj/a/b.go"},

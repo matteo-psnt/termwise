@@ -39,12 +39,12 @@ func configuredModelOptions(m Model) []slashOption {
 	}
 
 	providerOrder := make([]string, 0, len(cfg.Providers))
-	if _, ok := cfg.Providers[m.providerName]; ok {
-		providerOrder = append(providerOrder, m.providerName)
+	if _, ok := cfg.Providers[m.active.provider]; ok {
+		providerOrder = append(providerOrder, m.active.provider)
 	}
 	others := make([]string, 0, len(cfg.Providers))
 	for p := range cfg.Providers {
-		if p != m.providerName {
+		if p != m.active.provider {
 			others = append(others, p)
 		}
 	}
@@ -94,7 +94,7 @@ func runModel(m Model, args []string) (tea.Model, tea.Cmd) {
 			m.refreshViewport()
 			return m, nil
 		}
-		current := modelOptionFor(m.providerName, m.modelID)
+		current := modelOptionFor(m.active.provider, m.active.id)
 		p := newSlashPicker("/model", "Model", "", recentModelOptions(m, opts, current), current)
 		p.more = opts
 		p.session = true
@@ -141,7 +141,7 @@ func sessionModel(m Model, value string) (tea.Model, tea.Cmd) {
 // list that /model shows first.
 func (m Model) recordRecentModel() {
 	if m.cfgPath != "" {
-		_ = config.AddRecentModel(config.RecentModelsPath(m.cfgPath), modelOptionFor(m.providerName, m.modelID))
+		_ = config.AddRecentModel(config.RecentModelsPath(m.cfgPath), modelOptionFor(m.active.provider, m.active.id))
 	}
 }
 
@@ -215,8 +215,8 @@ func previewModel(m Model, value string) Model {
 	if !ok || providerName == "" || modelID == "" {
 		return m
 	}
-	m.providerName = providerName
-	m.modelID = modelID
-	m.contextWindow = contextWindowFor(providerName, modelID)
+	m.active.provider = providerName
+	m.active.id = modelID
+	m.active.contextWindow = contextWindowFor(providerName, modelID)
 	return m
 }

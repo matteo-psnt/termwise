@@ -11,6 +11,24 @@ import (
 	"github.com/matteo-psnt/termwise/internal/allowlist"
 )
 
+// turnState is the turn in flight.
+type turnState struct {
+	prompt    string             // what started it, for the exchange log
+	startedAt time.Time          // for the elapsed counter
+	activity  string             // what the agent is doing right now, shown while thinking
+	events    <-chan agent.Event // nil when idle
+	// streamIdx points at the thread entry the current text deltas are
+	// appended to; -1 when none is open.
+	streamIdx int
+	// queued holds prompts typed while a turn was running. They are sent,
+	// joined, as one prompt when the turn ends.
+	queued           []string
+	ctx              context.Context
+	cancel           context.CancelFunc
+	nextGeneration   uint64
+	activeGeneration uint64
+}
+
 // generationMsg wraps a downstream message with the generation token it
 // belongs to. Stale messages (with a different generation than the active one)
 // are dropped, so an interrupted turn cannot resurrect itself.
@@ -44,10 +62,10 @@ func wrapGenerationCmd(generation uint64, cmd tea.Cmd) tea.Cmd {
 
 func (m *Model) beginGeneration() {
 	m.resetGenerationContext()
-	m.nextGeneration++
-	m.activeGeneration = m.nextGeneration
-	m.turnStartedAt = time.Now()
-	m.activity = ""
+	m.turn.nextGeneration++
+	m.turn.activeGeneration = m.turn.nextGeneration
+	m.turn.startedAt = time.Now()
+	m.turn.activity = ""
 }
 
 // setActivity records what the agent is about to do, so the thinking row can
@@ -55,10 +73,10 @@ func (m *Model) beginGeneration() {
 // detail falls back to its bare name.
 func (m *Model) setActivity(name, detail string) {
 	if detail != "" {
-		m.activity = activityVerb(name) + " " + detail
+		m.turn.activity = activityVerb(name) + " " + detail
 		return
 	}
-	m.activity = activityVerb(name)
+	m.turn.activity = activityVerb(name)
 }
 
 // activityVerb reads as a present participle in the status row.
@@ -82,8 +100,8 @@ func activityVerb(tool string) string {
 }
 
 func (m *Model) resetGenerationContext() {
-	m.cancel()
-	m.ctx, m.cancel = newGenerationContext()
+	m.turn.cancel()
+	m.turn.ctx, m.turn.cancel = newGenerationContext()
 }
 
 // eventsMsg carries the events that were ready when the reader woke: the
@@ -126,9 +144,9 @@ func readEvents(ch <-chan agent.Event) tea.Cmd {
 // startRun sends prompt on the session and starts reading its events.
 func (m *Model) startRun(prompt string) tea.Cmd {
 	m.session.Configure(m.sessionConfig())
-	m.events = m.session.Run(m.ctx, prompt)
-	m.streamIdx = -1
-	return tea.Batch(m.spin.Tick, m.wrapActiveGeneration(readEvents(m.events)))
+	m.turn.events = m.session.Run(m.turn.ctx, prompt)
+	m.turn.streamIdx = -1
+	return tea.Batch(m.spin.Tick, m.wrapActiveGeneration(readEvents(m.turn.events)))
 }
 
 // sessionConfig builds the session settings from the current model, effort
@@ -136,13 +154,13 @@ func (m *Model) startRun(prompt string) tea.Cmd {
 // take effect from the next prompt.
 func (m Model) sessionConfig() agent.SessionConfig {
 	return agent.SessionConfig{
-		Model:         m.model,
-		ProviderName:  m.providerName,
-		ModelID:       m.modelID,
+		Model:         m.active.client,
+		ProviderName:  m.active.provider,
+		ModelID:       m.active.id,
 		System:        m.system,
 		Tools:         m.toolDefs,
 		Effort:        m.effectiveEffort(),
-		ContextWindow: m.contextWindow,
+		ContextWindow: m.active.contextWindow,
 		NeedsApproval: allowlist.NeedsApproval,
 	}
 }
@@ -155,12 +173,12 @@ func (m *Model) interruptActiveTurn() {
 	m.appendThreadEntries(ErrorEntry{Content: "Request interrupted."})
 	// Anything typed during the turn goes back into the input rather than
 	// being sent: the user just said stop.
-	if len(m.queued) > 0 {
-		draft := strings.Join(m.queued, "\n\n")
+	if len(m.turn.queued) > 0 {
+		draft := strings.Join(m.turn.queued, "\n\n")
 		if cur := strings.TrimSpace(m.input.Value()); cur != "" {
 			draft += "\n\n" + cur
 		}
-		m.queued = nil
+		m.turn.queued = nil
 		m.input.SetValue(draft)
 		m.input.CursorEnd()
 	}
@@ -168,19 +186,19 @@ func (m *Model) interruptActiveTurn() {
 }
 
 func (m *Model) finishGeneration() {
-	m.activeGeneration = 0
-	m.activity = ""
-	m.events = nil
+	m.turn.activeGeneration = 0
+	m.turn.activity = ""
+	m.turn.events = nil
 	m.stopOpenTools()
-	m.streamIdx = -1
+	m.turn.streamIdx = -1
 }
 
 func (m Model) wrapActiveGeneration(cmd tea.Cmd) tea.Cmd {
-	return wrapGenerationCmd(m.activeGeneration, cmd)
+	return wrapGenerationCmd(m.turn.activeGeneration, cmd)
 }
 
 func (m Model) handleGenerationMsg(msg generationMsg) (tea.Model, tea.Cmd) {
-	if msg.generation != m.activeGeneration {
+	if msg.generation != m.turn.activeGeneration {
 		return m, nil
 	}
 

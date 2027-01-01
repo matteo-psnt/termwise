@@ -49,6 +49,15 @@ Format: 2-15 words, match the user's style. Or nothing.
 
 Reply with ONLY the suggestion, no quotes or explanation.`
 
+// suggestionState is the suggested next prompt and the request that fetches it.
+type suggestionState struct {
+	text   string
+	ctx    context.Context
+	cancel context.CancelFunc
+	next   uint64 // the last request's number
+	active uint64 // the request whose answer is wanted; 0 for none
+}
+
 type suggestionMsg struct {
 	generation uint64
 	text       string
@@ -56,13 +65,13 @@ type suggestionMsg struct {
 }
 
 func (m *Model) resetSuggestionContext() {
-	m.suggestionCancel()
-	m.suggestionCtx, m.suggestionCancel = newSuggestionContext()
+	m.suggest.cancel()
+	m.suggest.ctx, m.suggest.cancel = newSuggestionContext()
 }
 
 func (m *Model) clearSuggestion() {
-	m.suggestion = ""
-	m.activeSuggestion = 0
+	m.suggest.text = ""
+	m.suggest.active = 0
 }
 
 func (m Model) visibleSuggestion() string {
@@ -72,7 +81,7 @@ func (m Model) visibleSuggestion() string {
 	if strings.TrimSpace(m.input.Value()) != "" {
 		return ""
 	}
-	return m.suggestion
+	return m.suggest.text
 }
 
 func (m *Model) startSuggestion() tea.Cmd {
@@ -86,13 +95,13 @@ func (m *Model) startSuggestion() tea.Cmd {
 	}
 
 	m.resetSuggestionContext()
-	m.suggestion = ""
-	m.nextSuggestion++
-	m.activeSuggestion = m.nextSuggestion
+	m.suggest.text = ""
+	m.suggest.next++
+	m.suggest.active = m.suggest.next
 
-	generation := m.activeSuggestion
-	ctx := m.suggestionCtx
-	model := m.model
+	generation := m.suggest.active
+	ctx := m.suggest.ctx
+	model := m.active.client
 
 	return func() tea.Msg {
 		text, err := agent.Complete(ctx, model, suggestionSystemPrompt, prompt)
@@ -137,19 +146,19 @@ func hasSuggestionWorthyEntry(entries []ThreadEntry) bool {
 }
 
 func (m Model) handleSuggestionMsg(msg suggestionMsg) (tea.Model, tea.Cmd) {
-	if msg.generation != m.activeSuggestion {
+	if msg.generation != m.suggest.active {
 		return m, nil
 	}
-	m.activeSuggestion = 0
+	m.suggest.active = 0
 	if msg.err != nil {
-		m.suggestion = ""
+		m.suggest.text = ""
 		return m, nil
 	}
 	if shouldFilterSuggestion(msg.text) {
-		m.suggestion = ""
+		m.suggest.text = ""
 		return m, nil
 	}
-	m.suggestion = msg.text
+	m.suggest.text = msg.text
 	return m, nil
 }
 

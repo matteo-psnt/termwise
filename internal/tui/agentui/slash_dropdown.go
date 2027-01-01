@@ -19,7 +19,7 @@ func (m Model) updateInputAndResetCompletions(msg tea.Msg) (tea.Model, tea.Cmd) 
 // visibleSlashMatches returns the dropdown rows to render now, or nil if the
 // dropdown should be hidden (no leading slash, no matches, or user-dismissed).
 func (m Model) visibleSlashMatches() []slashMatch {
-	if m.slashSel.closed || m.histIdx >= 0 {
+	if m.slashSel.closed || m.hist.idx >= 0 {
 		return nil
 	}
 	matches, _ := computeSlashMatches(m, m.input.Value())

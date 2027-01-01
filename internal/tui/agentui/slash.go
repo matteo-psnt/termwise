@@ -154,12 +154,12 @@ func runClear(m Model, _ []string) (tea.Model, tea.Cmd) {
 	m.session.SetHistory(nil)
 	m.stdin = ""
 	m.contextTokens = 0
-	m.histIdx = -1
-	m.histDraft = ""
+	m.hist.idx = -1
+	m.hist.draft = ""
 	m.clearSuggestion()
 	m.clearShellCommand()
-	if m.sessionStore != nil && m.sessionID != "" {
-		_ = m.sessionStore.Delete(m.sessionID)
+	if m.saved.store != nil && m.saved.id != "" {
+		_ = m.saved.store.Delete(m.saved.id)
 	}
 	m.refreshViewport()
 	return m, nil

@@ -37,10 +37,10 @@ func (m Model) queueInput() (tea.Model, tea.Cmd) {
 	if text == "" || strings.HasPrefix(text, "/") {
 		return m, nil
 	}
-	m.queued = append(m.queued, text)
+	m.turn.queued = append(m.turn.queued, text)
 	m.input.SetValue("")
-	if m.promptHistory != nil {
-		m.promptHistory.Push(text) //nolint:errcheck // Prompt history should not block queueing.
+	if m.hist.prompts != nil {
+		m.hist.prompts.Push(text) //nolint:errcheck // Prompt history should not block queueing.
 	}
 	return m, nil
 }
@@ -74,11 +74,11 @@ func (m Model) renderWorking(w int) string {
 	switch {
 	case m.state == stateJudging:
 		label = "Checking safety of " + m.pending.command
-	case m.activity != "":
-		label = upperFirst(m.activity)
+	case m.turn.activity != "":
+		label = upperFirst(m.turn.activity)
 	}
 	tail := " · esc to stop"
-	if elapsed := formatElapsed(m.turnStartedAt); elapsed != "" {
+	if elapsed := formatElapsed(m.turn.startedAt); elapsed != "" {
 		tail = " · " + elapsed + tail
 	}
 	// Keep the time and the hint: the label gives way.
@@ -86,7 +86,7 @@ func (m Model) renderWorking(w int) string {
 	rows := []string{" " + spin + " " + truncateLabel(firstLine(label), room) + dim.Render(tail)}
 
 	const mark, note = "↳ ", "  queued"
-	shown := m.queued
+	shown := m.turn.queued
 	if len(shown) > maxQueuedRows {
 		shown = shown[:maxQueuedRows-1]
 	}
@@ -94,7 +94,7 @@ func (m Model) renderWorking(w int) string {
 		text := truncateLabel(firstLine(q), max(w-3-len(mark)-len(note), 8))
 		rows = append(rows, "   "+dim.Render(mark+text)+m.renderer.styles.HelpDesc.Faint(true).Render(note))
 	}
-	if more := len(m.queued) - len(shown); more > 0 {
+	if more := len(m.turn.queued) - len(shown); more > 0 {
 		rows = append(rows, "   "+dim.Render(fmt.Sprintf("↳ +%d more", more))+m.renderer.styles.HelpDesc.Faint(true).Render(note))
 	}
 	return strings.Join(rows, "\n") + "\n"
@@ -109,7 +109,7 @@ func (m Model) workingHeight() int {
 	if m.state != stateThinking && m.state != stateJudging {
 		return 0
 	}
-	return 2 + min(len(m.queued), maxQueuedRows)
+	return 2 + min(len(m.turn.queued), maxQueuedRows)
 }
 
 // firstLine is s up to its first newline, with "…" when more follows.

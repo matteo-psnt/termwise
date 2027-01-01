@@ -10,7 +10,7 @@ import (
 func TestSlashDropdownArrowsAndEsc(t *testing.T) {
 	m := newEventTestModel(t)
 	m.state = stateIdle
-	m.histIdx = -1
+	m.hist.idx = -1
 	m.input.SetValue("/")
 	if len(m.visibleSlashMatches()) < 2 {
 		t.Fatal("want the dropdown open with several rows")

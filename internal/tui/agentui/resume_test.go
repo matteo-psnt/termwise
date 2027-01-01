@@ -32,11 +32,11 @@ func writeResumeConfig(t *testing.T) string {
 func TestResumeSwitchesToTheSessionsModel(t *testing.T) {
 	m := newEventTestModel(t)
 	m.cfgPath = writeResumeConfig(t)
-	m.providerName, m.modelID = "anthropic", "claude-haiku-5-5"
+	m.active.provider, m.active.id = "anthropic", "claude-haiku-5-5"
 
 	m.resumeModel(&history.Session{ProviderName: "openai", ModelID: "gpt-5.5"})
-	if m.providerName != "openai" || m.modelID != "gpt-5.5" || m.model == nil {
-		t.Errorf("after resume: %s/%s (model %v), want openai/gpt-5.5", m.providerName, m.modelID, m.model)
+	if m.active.provider != "openai" || m.active.id != "gpt-5.5" || m.active.client == nil {
+		t.Errorf("after resume: %s/%s (model %v), want openai/gpt-5.5", m.active.provider, m.active.id, m.active.client)
 	}
 }
 
@@ -45,11 +45,11 @@ func TestResumeSwitchesToTheSessionsModel(t *testing.T) {
 func TestResumeOnAMissingProviderKeepsTheCurrentModel(t *testing.T) {
 	m := newEventTestModel(t)
 	m.cfgPath = writeResumeConfig(t)
-	m.providerName, m.modelID = "anthropic", "claude-haiku-5-5"
+	m.active.provider, m.active.id = "anthropic", "claude-haiku-5-5"
 
 	m.resumeModel(&history.Session{ProviderName: "groq", ModelID: "some-model"})
-	if m.providerName != "anthropic" || m.modelID != "claude-haiku-5-5" {
-		t.Errorf("switched to %s/%s", m.providerName, m.modelID)
+	if m.active.provider != "anthropic" || m.active.id != "claude-haiku-5-5" {
+		t.Errorf("switched to %s/%s", m.active.provider, m.active.id)
 	}
 	if len(m.thread) == 0 {
 		t.Fatal("no notice in the thread")
@@ -151,8 +151,8 @@ func TestResumeFromAnotherTerminalSavesUnderThisOne(t *testing.T) {
 	}
 
 	m := resume("mine")
-	if m.providerName != "openai" || m.modelID != "gpt-5.5" || m.model == nil {
-		t.Errorf("resumed on %s/%s, want openai/gpt-5.5", m.providerName, m.modelID)
+	if m.active.provider != "openai" || m.active.id != "gpt-5.5" || m.active.client == nil {
+		t.Errorf("resumed on %s/%s, want openai/gpt-5.5", m.active.provider, m.active.id)
 	}
 	if len(m.thread) != 1 || m.thread[0] != (UserEntry{Content: "hello"}) {
 		t.Errorf("thread = %#v", m.thread)

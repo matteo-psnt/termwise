@@ -189,7 +189,7 @@ func (m Model) renderHelpOverlay() string {
 func (m Model) renderStatusLine() string {
 	hints := m.renderer.styles.ActionHints
 	left := " " + formatTokens(m.contextTokens) + " tok"
-	if m.providerName == "chatgpt" {
+	if m.active.provider == "chatgpt" {
 		// OpenAI asks apps to say when requests draw on the user's plan.
 		left += " · Using ChatGPT plan"
 	}
@@ -197,13 +197,13 @@ func (m Model) renderStatusLine() string {
 
 	var rightStr string
 	switch {
-	case !m.copyToastUntil.IsZero() && time.Now().Before(m.copyToastUntil):
-		rightStr = m.renderer.styles.CopyToast.Render(" ✓ " + m.copyToastMsg + " ")
+	case !m.toast.until.IsZero() && time.Now().Before(m.toast.until):
+		rightStr = m.renderer.styles.CopyToast.Render(" ✓ " + m.toast.text + " ")
 	case !m.lastEscAt.IsZero():
 		rightStr = hints.Render("Esc again to clear ")
 	default:
 		room := m.width - lipgloss.Width(leftStr) - 3
-		if dir := m.workDir; room > 4 {
+		if dir := m.dir.short; room > 4 {
 			if lipgloss.Width(dir) > room {
 				r := []rune(dir)
 				dir = "…" + string(r[len(r)-room+1:])

@@ -16,10 +16,8 @@ func TestHandleThinkingKeyEscInterruptsRequest(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	m := Model{
 		shell: shell{
-			ctx:              ctx,
-			cancel:           cancel,
-			activeGeneration: 7,
-			vp:               viewport.New(viewport.WithWidth(80), viewport.WithHeight(10)),
+			turn: turnState{ctx: ctx, cancel: cancel, activeGeneration: 7},
+			vp:   viewport.New(viewport.WithWidth(80), viewport.WithHeight(10)),
 		},
 		state: stateThinking,
 	}
@@ -30,8 +28,8 @@ func TestHandleThinkingKeyEscInterruptsRequest(t *testing.T) {
 	if got.state != stateIdle {
 		t.Fatalf("expected stateIdle after interrupt, got %v", got.state)
 	}
-	if got.activeGeneration != 0 {
-		t.Fatalf("expected active generation to be cleared, got %d", got.activeGeneration)
+	if got.turn.activeGeneration != 0 {
+		t.Fatalf("expected active generation to be cleared, got %d", got.turn.activeGeneration)
 	}
 	if len(got.thread) != 1 {
 		t.Fatalf("expected one thread entry, got %d", len(got.thread))
@@ -49,7 +47,7 @@ func TestHandleThinkingKeyEscInterruptsRequest(t *testing.T) {
 
 func TestStaleEventsAreIgnored(t *testing.T) {
 	m := newEventTestModel(t)
-	m.activeGeneration = 2
+	m.turn.activeGeneration = 2
 
 	gotModel, _ := m.handleGenerationMsg(generationMsg{
 		generation: 1,
@@ -60,8 +58,8 @@ func TestStaleEventsAreIgnored(t *testing.T) {
 	if len(got.thread) != 0 {
 		t.Fatalf("expected stale events to be ignored, got %#v", got.thread)
 	}
-	if got.activeGeneration != 2 {
-		t.Fatalf("expected active generation to remain unchanged, got %d", got.activeGeneration)
+	if got.turn.activeGeneration != 2 {
+		t.Fatalf("expected active generation to remain unchanged, got %d", got.turn.activeGeneration)
 	}
 }
 
@@ -69,15 +67,15 @@ func TestStaleEventsAreIgnored(t *testing.T) {
 // spinner running.
 func TestSilentCloseReturnsToIdle(t *testing.T) {
 	m := newEventTestModel(t)
-	m.activeGeneration = 3
-	m.events = make(chan agent.Event)
+	m.turn.activeGeneration = 3
+	m.turn.events = make(chan agent.Event)
 	m.state = stateThinking
 
 	gotModel, _ := m.handleGenerationMsg(generationMsg{generation: 3, msg: eventsMsg{closed: true}})
 	got := gotModel.(Model)
 
-	if got.state != stateIdle || got.activeGeneration != 0 {
-		t.Fatalf("state=%v generation=%d", got.state, got.activeGeneration)
+	if got.state != stateIdle || got.turn.activeGeneration != 0 {
+		t.Fatalf("state=%v generation=%d", got.state, got.turn.activeGeneration)
 	}
 }
 
@@ -103,13 +101,11 @@ func TestHandleInitialPromptSubmitsPrompt(t *testing.T) {
 
 	m := withSession(t, Model{
 		shell: shell{
-			ctx:              ctx,
-			cancel:           cancel,
-			suggestionCtx:    suggestionCtx,
-			suggestionCancel: suggestionCancel,
-			vp:               viewport.New(viewport.WithWidth(80), viewport.WithHeight(10)),
-			initialPrompt:    "inspect the repo",
-			contextWindow:    32_000,
+			turn:          turnState{ctx: ctx, cancel: cancel},
+			suggest:       suggestionState{ctx: suggestionCtx, cancel: suggestionCancel},
+			active:        activeModel{contextWindow: 32_000},
+			vp:            viewport.New(viewport.WithWidth(80), viewport.WithHeight(10)),
+			initialPrompt: "inspect the repo",
 		},
 		state: stateIdle,
 	})
@@ -129,17 +125,17 @@ func TestHandleInitialPromptSubmitsPrompt(t *testing.T) {
 	if entry, ok := got.thread[0].(UserEntry); !ok || entry.Content != "inspect the repo" {
 		t.Fatalf("expected user entry with prefill, got %#v", got.thread[0])
 	}
-	if got.turnPrompt != "inspect the repo" {
-		t.Fatalf("expected the prompt to be sent, got %q", got.turnPrompt)
+	if got.turn.prompt != "inspect the repo" {
+		t.Fatalf("expected the prompt to be sent, got %q", got.turn.prompt)
 	}
 }
 
 func TestHandleIdleKeyTabAcceptsSuggestion(t *testing.T) {
 	m := Model{
 		shell: shell{
-			suggestion: "run the tests",
-			input:      textarea.New(),
-			vp:         viewport.New(viewport.WithWidth(80), viewport.WithHeight(10)),
+			suggest: suggestionState{text: "run the tests"},
+			input:   textarea.New(),
+			vp:      viewport.New(viewport.WithWidth(80), viewport.WithHeight(10)),
 		},
 		state: stateIdle,
 	}
@@ -150,8 +146,8 @@ func TestHandleIdleKeyTabAcceptsSuggestion(t *testing.T) {
 	if got.input.Value() != "run the tests" {
 		t.Fatalf("expected suggestion to be inserted, got %q", got.input.Value())
 	}
-	if got.suggestion != "" {
-		t.Fatalf("expected suggestion to be cleared after accept, got %q", got.suggestion)
+	if got.suggest.text != "" {
+		t.Fatalf("expected suggestion to be cleared after accept, got %q", got.suggest.text)
 	}
 }
 
@@ -214,13 +210,11 @@ func TestSubmitMessageClearsPendingShellCommand(t *testing.T) {
 
 	m := withSession(t, Model{
 		shell: shell{
-			ctx:              ctx,
-			cancel:           cancel,
-			suggestionCtx:    suggestionCtx,
-			suggestionCancel: suggestionCancel,
-			vp:               viewport.New(viewport.WithWidth(80), viewport.WithHeight(10)),
-			contextWindow:    32_000,
-			shellCommand:     "go test ./...",
+			turn:         turnState{ctx: ctx, cancel: cancel},
+			suggest:      suggestionState{ctx: suggestionCtx, cancel: suggestionCancel},
+			active:       activeModel{contextWindow: 32_000},
+			vp:           viewport.New(viewport.WithWidth(80), viewport.WithHeight(10)),
+			shellCommand: "go test ./...",
 		},
 		state: stateIdle,
 	})
