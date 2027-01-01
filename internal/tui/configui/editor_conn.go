@@ -6,8 +6,6 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
-
-	"github.com/matteo-psnt/termwise/internal/config"
 )
 
 func (m *editorModel) resetConnectivity() {
@@ -26,13 +24,15 @@ func (m editorModel) checkConnectivityCmd() tea.Cmd {
 			return editorConnMsg{check: check, err: fmt.Errorf("provider not configured")}
 		}
 	}
+	newKey := m.newKeys[providerName]
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		if err := config.CheckProviderConnectivity(ctx, providerName, pc); err != nil {
-			return editorConnMsg{check: check, err: err}
+		models, err := listModels(ctx, providerName, pc, newKey)
+		if err == nil && len(models) == 0 {
+			err = fmt.Errorf("no models returned by %s", providerName)
 		}
-		return editorConnMsg{check: check, ok: true}
+		return editorConnMsg{check: check, ok: err == nil, err: err}
 	}
 }
 

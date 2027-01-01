@@ -17,6 +17,9 @@ type editorModel struct {
 	cfgPath string
 	cfg     config.FileConfig
 	initial config.FileConfig // snapshot taken on open; restored on esc
+	// newKeys holds API keys accepted since then, by provider. They reach the
+	// keychain only on save, so leaving or undoing keeps the old ones.
+	newKeys map[string]string
 
 	rows   []editorRow
 	cursor int
@@ -58,6 +61,7 @@ func newEditorModel(cfgPath string, cfg config.FileConfig, hasDarkBg bool) edito
 		cfgPath:   cfgPath,
 		cfg:       cfg,
 		initial:   cfg.Clone(),
+		newKeys:   map[string]string{},
 	}
 	m.buildRows()
 	return m

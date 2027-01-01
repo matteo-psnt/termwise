@@ -39,13 +39,21 @@ func buildProviderConfigFromAuthInput(pc config.ProviderConfig, providerName, me
 	return pc
 }
 
-// checkAuth lists the models the provider serves with pc. For keychain auth
-// the key tried is typedKey, stored only once the provider accepts it so a
-// mistyped one never replaces a key that works. The model cache is skipped:
-// it would vouch for a key that has since been revoked.
-func checkAuth(ctx context.Context, providerName string, pc config.ProviderConfig, typedKey string) ([]provider.Model, error) {
-	key := strings.TrimSpace(typedKey)
-	if pc.Auth != "keychain" {
+// typedKey is the API key in a keychain field's value, or "" for the other
+// auth methods.
+func typedKey(method, inputVal string) string {
+	if method != "keychain" {
+		return ""
+	}
+	return strings.TrimSpace(inputVal)
+}
+
+// checkAuth lists the models the provider serves with pc, using newKey, one
+// not in the keychain yet, when there is one. The model cache is skipped: it
+// would vouch for a key that has since been revoked.
+func checkAuth(ctx context.Context, providerName string, pc config.ProviderConfig, newKey string) ([]provider.Model, error) {
+	key := newKey
+	if key == "" {
 		auth, err := config.ResolveAuth(providerName, pc)
 		if err != nil {
 			return nil, err
@@ -60,10 +68,27 @@ func checkAuth(ctx context.Context, providerName string, pc config.ProviderConfi
 	if len(models) == 0 {
 		return nil, fmt.Errorf("no models returned by %s", providerName)
 	}
-	if pc.Auth == "keychain" {
+	return models, nil
+}
+
+// listModels is the editor's model list: cached, unless newKey is set.
+func listModels(ctx context.Context, providerName string, pc config.ProviderConfig, newKey string) ([]provider.Model, error) {
+	if newKey != "" {
+		return checkAuth(ctx, providerName, pc, newKey)
+	}
+	return config.ListProviderModels(ctx, providerName, pc)
+}
+
+// save writes the config and newKeys, the accepted API keys by provider.
+// Keys go first, so a saved config never names a key that was not stored.
+func save(cfgPath string, cfg config.FileConfig, newKeys map[string]string) error {
+	for providerName, key := range newKeys {
+		if key == "" {
+			continue
+		}
 		if err := config.StoreKeychain(providerName, key); err != nil {
-			return nil, fmt.Errorf("keychain write: %w", err)
+			return fmt.Errorf("keychain write: %w", err)
 		}
 	}
-	return models, nil
+	return config.SaveConfig(cfgPath, cfg)
 }

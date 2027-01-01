@@ -44,6 +44,7 @@ type authEditorModel struct {
 
 	// result
 	result    config.ProviderConfig
+	newKey    string // the accepted API key, for the editor to store
 	done      bool
 	cancelled bool
 }
@@ -112,6 +113,7 @@ func (m authEditorModel) Update(msg tea.Msg) (authEditorModel, tea.Cmd) {
 			return m, textinput.Blink
 		}
 		m.result = m.buildResult()
+		m.newKey = typedKey(m.method, m.input.Value())
 		m.done = true
 		return m, nil
 
@@ -222,13 +224,13 @@ func (m authEditorModel) buildResult() config.ProviderConfig {
 
 func (m authEditorModel) verifyCmd() tea.Cmd {
 	provider := m.provider
-	inputVal := m.input.Value()
+	newKey := typedKey(m.method, m.input.Value())
 	pc := m.buildResult()
 
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		_, err := checkAuth(ctx, provider, pc, inputVal)
+		_, err := checkAuth(ctx, provider, pc, newKey)
 		return editorAuthMsg{providerName: provider, ok: err == nil, err: err}
 	}
 }

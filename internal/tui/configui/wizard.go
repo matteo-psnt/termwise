@@ -76,6 +76,9 @@ type wizardModel struct {
 
 	// final result — set when saved
 	Result *config.FileConfig
+	// newKeys holds the key typed for Result's provider, if any, for the
+	// caller to store.
+	newKeys map[string]string
 	// SignIn is set when the user chose Sign in with ChatGPT, which runs
 	// after the TUI closes.
 	SignIn bool
@@ -431,13 +434,13 @@ func (m wizardModel) providerConfig() config.ProviderConfig {
 // fetchModelsCmd checks the value entered by listing the provider's models.
 func (m wizardModel) fetchModelsCmd() tea.Cmd {
 	provider := m.provider
-	inputVal := m.input.Value()
+	newKey := typedKey(m.authMethod, m.input.Value())
 	pc := m.providerConfig()
 
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
-		models, err := checkAuth(ctx, provider, pc, inputVal)
+		models, err := checkAuth(ctx, provider, pc, newKey)
 		return wizModelsMsg{models: models, err: err}
 	}
 }
@@ -452,6 +455,7 @@ func (m *wizardModel) saveConfig() {
 		cfg.Settings.Theme = m.themeName
 	}
 	m.Result = &cfg
+	m.newKeys = map[string]string{m.provider: typedKey(m.authMethod, m.input.Value())}
 }
 
 // ---------------------------------------------------------------------------

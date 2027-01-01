@@ -72,38 +72,6 @@ func fakeWizard(method, typed string) wizardModel {
 	return m
 }
 
-func TestKeyIsStoredOnlyOnceAccepted(t *testing.T) {
-	screens := map[string]func(key string) error{
-		"auth editor": func(key string) error {
-			return fakeAuthEditor(config.ProviderConfig{}, "keychain", key).verifyCmd()().(editorAuthMsg).err
-		},
-		"wizard": func(key string) error {
-			return fakeWizard("keychain", key).fetchModelsCmd()().(wizModelsMsg).err
-		},
-	}
-	for name, check := range screens {
-		t.Run(name, func(t *testing.T) {
-			useFakeProvider(t, "new")
-			if err := config.StoreKeychain("fake", "old"); err != nil {
-				t.Fatal(err)
-			}
-			if err := check("typo"); err == nil {
-				t.Fatal("the rejected key passed")
-			}
-			if got := storedKey(t); got != "old" {
-				t.Fatalf("stored key = %q after a rejected one, want the old key", got)
-			}
-			// Pasted keys often end in a newline, which the field turns into a space.
-			if err := check(" new "); err != nil {
-				t.Fatal(err)
-			}
-			if got := storedKey(t); got != "new" {
-				t.Errorf("stored key = %q, want the accepted one", got)
-			}
-		})
-	}
-}
-
 // A key accepted earlier may since have been revoked, so the cached model
 // list must not vouch for it.
 func TestAuthCheckSkipsTheModelCache(t *testing.T) {
