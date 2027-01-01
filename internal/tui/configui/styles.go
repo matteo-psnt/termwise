@@ -1,8 +1,6 @@
 package configui
 
 import (
-	"strconv"
-
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/matteo-psnt/termwise/internal/theme"
@@ -31,14 +29,3 @@ func page(render func(w int) string, width int) tea.View {
 
 // listRows is how many rows a scrolling list shows.
 const listRows = 12
-
-// numberKey turns a row's number, when that row is on screen (rows from up
-// to to of n), into enter on it; other keys pass through.
-func numberKey(k string, cursor *int, n, from, to int) string {
-	d, err := strconv.Atoi(k)
-	if err != nil || d < 1 || d > min(n, 9) || d-1 < from || d-1 >= to {
-		return k
-	}
-	*cursor = d - 1
-	return "enter"
-}

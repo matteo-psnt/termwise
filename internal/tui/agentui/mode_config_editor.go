@@ -125,11 +125,17 @@ func handleConfigValueKey(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		m.refreshViewport()
 		return m, nil
 	}
-	if after := updated.focused(); after != before && after != "" {
-		m = applyConfigValue(m, def, after)
+	return m.previewValue(before), nil
+}
+
+// previewValue tries out the value picker's row when it is not the one focused
+// before.
+func (m Model) previewValue(before string) Model {
+	if after := m.configEditor.valuePicker.focused(); after != before && after != "" {
+		m = applyConfigValue(m, m.configEditor.setting, after)
 		m.refreshViewport()
 	}
-	return m, nil
+	return m
 }
 
 // backToChooser clears value-phase state and returns to the chooser view.
@@ -146,9 +152,7 @@ func backToChooser(m Model) Model {
 // updated config snapshot, preserving the current cursor position.
 func rebuildChooser(old slashPicker, cfg config.FileConfig) slashPicker {
 	next := newSlashPicker(old.cmd, old.title, old.subtitle, configChooserOptions(cfg), "")
-	if old.cursor < len(next.options) {
-		next.cursor = old.cursor
-	}
+	next.list.At = old.list.At
 	return next
 }
 

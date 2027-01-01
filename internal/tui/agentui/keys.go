@@ -59,9 +59,10 @@ func (m Model) typing() bool {
 	case stateAskPicker:
 		return m.pending.picker != nil && m.pending.picker.onOther()
 	case stateSlashPicker:
-		return m.slashPicker != nil && m.slashPicker.filterable
+		return m.slashPicker != nil && m.slashPicker.list.Filtering()
 	case stateConfigEditor:
-		return m.capturingKey()
+		p := m.configEditor.valuePicker
+		return m.capturingKey() || p != nil && p.list.Filtering()
 	}
 	return false
 }
@@ -90,10 +91,16 @@ func (m Model) handlePaste(msg tea.PasteMsg) (tea.Model, tea.Cmd) {
 			p.typeAnswer(line)
 		}
 	case stateSlashPicker:
-		if p := m.slashPicker; p != nil && p.filterable {
+		if p := m.slashPicker; p != nil && p.list.Filtering() {
 			before := p.focused()
-			p.typeFilter(line)
+			p.list.Type(line, p.rowTexts())
 			return m.previewFocused(before), nil
+		}
+	case stateConfigEditor:
+		if p := m.configEditor.valuePicker; p != nil && p.list.Filtering() {
+			before := p.focused()
+			p.list.Type(line, p.rowTexts())
+			return m.previewValue(before), nil
 		}
 	}
 	return m, nil

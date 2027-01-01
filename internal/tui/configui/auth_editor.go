@@ -3,6 +3,7 @@ package configui
 import (
 	"cmp"
 	"context"
+	"slices"
 	"strings"
 	"time"
 
@@ -14,6 +15,7 @@ import (
 
 	"github.com/matteo-psnt/termwise/internal/config"
 	providerpkg "github.com/matteo-psnt/termwise/internal/provider"
+	"github.com/matteo-psnt/termwise/internal/tui/list"
 	"github.com/matteo-psnt/termwise/internal/tui/look"
 )
 
@@ -31,9 +33,9 @@ type authEditorModel struct {
 	provider string
 	existing config.ProviderConfig
 
-	step         authStep
-	methodCursor int
-	method       string
+	step    authStep
+	methods list.List
+	method  string
 
 	// value entry
 	input    textinput.Model
@@ -55,25 +57,16 @@ func newAuthEditor(provider string, pc config.ProviderConfig, styles configStyle
 
 	ti := newValueInput()
 
-	cur := pc.Auth
-	if cur == "" {
-		cur = "env"
-	}
-	methodCursor := 0
-	for i, am := range authMethods {
-		if am.id == cur {
-			methodCursor = i
-			break
-		}
-	}
+	cur := cmp.Or(pc.Auth, "env")
+	at := slices.IndexFunc(authMethods, func(am authMethod) bool { return am.id == cur })
 
 	m := authEditorModel{
-		styles:       styles,
-		spin:         sp,
-		input:        ti,
-		provider:     provider,
-		existing:     pc,
-		methodCursor: methodCursor,
+		styles:   styles,
+		spin:     sp,
+		input:    ti,
+		provider: provider,
+		existing: pc,
+		methods:  list.List{At: max(at, 0)},
 	}
 
 	// Providers without auth credentials skip the method picker and go
@@ -135,21 +128,12 @@ func (m authEditorModel) Update(msg tea.Msg) (authEditorModel, tea.Cmd) {
 }
 
 func (m authEditorModel) handlePickMethod(msg tea.KeyPressMsg) (authEditorModel, tea.Cmd) {
-	n := len(authMethods)
-	switch numberKey(msg.String(), &m.methodCursor, n, 0, n) {
-	case "esc", "b":
+	switch m.methods.Key(msg, authMethodNames()) {
+	case list.Back:
 		m.cancelled = true
 		m.done = true
-	case "up", "k":
-		if m.methodCursor > 0 {
-			m.methodCursor--
-		}
-	case "down", "j":
-		if m.methodCursor < len(authMethods)-1 {
-			m.methodCursor++
-		}
-	case "enter", " ":
-		m.method = authMethods[m.methodCursor].id
+	case list.Choose:
+		m.method = authMethods[m.methods.At].id
 		m.setupInput()
 		// Switching to a variable that is already set leaves nothing to type.
 		// The method in use always opens its value, the only way to change it.
@@ -250,8 +234,10 @@ func (m authEditorModel) View(w int) string {
 func (m authEditorModel) viewPickMethod(w int) string {
 	s := m.styles.look
 	cur := cmp.Or(m.existing.Auth, "env")
-	items := authMethodItems(m.provider, cur, false)
-	return s.Panel(look.Panel{Title: "Auth", Sub: providerDisplay(m.provider), Body: s.List(items, m.methodCursor, 0, len(items))}, w)
+	body := m.methods.View(s, authMethodNames(), func(i int) look.Item {
+		return look.Item{Title: authMethods[i].label, Current: authMethods[i].id == cur}
+	})
+	return s.Panel(look.Panel{Title: "Auth", Sub: providerDisplay(m.provider), Body: body}, w)
 }
 
 func (m authEditorModel) viewEnterValue(w int) string {

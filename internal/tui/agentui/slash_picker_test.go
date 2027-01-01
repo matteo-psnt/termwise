@@ -34,16 +34,40 @@ func press(p slashPicker, keys ...string) (slashPicker, pickResult) {
 	return p, res
 }
 
+// letters is a list long enough to have a filter: aa to az.
+func letters() []slashOption {
+	var out []string
+	for c := 'a'; c <= 'z'; c++ {
+		out = append(out, "a"+string(c))
+	}
+	return simpleOptions(out)
+}
+
 func TestSlashPickerFilterNarrowsAndPicks(t *testing.T) {
-	p := newSlashPicker("/theme", "Theme", "", simpleOptions([]string{"default", "ocean", "forest"}), "default")
-	p.filterable = true
-	p, _ = press(p, "o", "r")
-	if got := p.visible(); len(got) != 1 || got[0].Value != "forest" {
-		t.Fatalf("filter 'or' = %v, want forest only", got)
+	p := newSlashPicker("/theme", "Theme", "", letters(), "aa")
+	p, _ = press(p, "/", "a", "k")
+	if got := p.focused(); got != "ak" {
+		t.Fatalf("filter 'ak' is on %q", got)
 	}
 	_, res := press(p, "enter")
-	if !res.submitted || res.value != "forest" {
-		t.Errorf("enter = %+v, want submitted forest", res)
+	if !res.submitted || res.value != "ak" {
+		t.Errorf("enter = %+v, want submitted ak", res)
+	}
+}
+
+// s picks for the session, except in the filter, where it is a letter.
+func TestSlashPickerSessionKeyIsTextInTheFilter(t *testing.T) {
+	p := newSlashPicker("/model", "Model", "", simpleOptions([]string{"aa"}), "aa")
+	p.more, p.session = letters(), true
+	p, res := press(p, "j", "enter", "/", "a", "s")
+	if res.session || p.focused() != "as" {
+		t.Fatalf("s in the filter = %+v, on %q", res, p.focused())
+	}
+	if view := ansi.Strip(p.View(newRenderer(true, theme.Get(theme.DefaultName), 80))); strings.Contains(view, "this session") {
+		t.Errorf("the filter still offers s:\n%s", view)
+	}
+	if _, res = press(p, "enter"); res.value != "as" {
+		t.Errorf("enter = %+v, want as", res)
 	}
 }
 
@@ -71,12 +95,12 @@ func TestSlashPickerMoreOpensFullListAndEscGoesBack(t *testing.T) {
 	p := newSlashPicker("/model", "Model", "", simpleOptions([]string{"a/1"}), "a/1")
 	p.more = simpleOptions([]string{"a/1", "a/2", "b/1"})
 	p, res := press(p, "down", "enter")
-	if res.submitted || !p.moreOpen || len(p.visible()) != 3 {
-		t.Fatalf("enter on more: open=%v rows=%d res=%+v", p.moreOpen, len(p.visible()), res)
+	if res.submitted || !p.moreOpen || len(p.rows()) != 3 {
+		t.Fatalf("enter on more: open=%v rows=%d res=%+v", p.moreOpen, len(p.rows()), res)
 	}
 	p, _ = press(p, "esc")
-	if p.moreOpen || p.visible()[p.cursor].Label != moreLabel {
-		t.Errorf("esc from full list: open=%v cursor on %q", p.moreOpen, p.visible()[p.cursor].Label)
+	if p.moreOpen || p.rows()[p.list.At].Label != moreLabel {
+		t.Errorf("esc from full list: open=%v cursor on %q", p.moreOpen, p.rows()[p.list.At].Label)
 	}
 }
 

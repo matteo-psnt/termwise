@@ -70,3 +70,18 @@ func TestProposalNamesItsDestination(t *testing.T) {
 		}
 	}
 }
+
+// The command prompts move with the same keys as every other list.
+func TestCommandPromptsMoveWithJAndK(t *testing.T) {
+	m := settled(applyAll(newScreen(t, stateThinking), agent.Done{Proposal: "ls"}))
+	if m = update(t, m, key('j', "j"), key('j', "j"), key('k', "k")); m.proposal.at != 1 {
+		t.Errorf("proposal: at %d after j j k, want 1", m.proposal.at)
+	}
+	a := update(t, newScreen(t, stateApproval), key('j', "j"))
+	if a.pending.choice != 1 {
+		t.Errorf("approval: on %d after j, want 1", a.pending.choice)
+	}
+	if a = update(t, a, key('k', "k")); a.pending.choice != 0 {
+		t.Errorf("approval: on %d after k, want 0", a.pending.choice)
+	}
+}

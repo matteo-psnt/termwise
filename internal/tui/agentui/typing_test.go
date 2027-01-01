@@ -1,12 +1,18 @@
 package agentui
 
 import (
+	"strings"
 	"testing"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/charmbracelet/x/ansi"
+
 	"github.com/matteo-psnt/termwise/internal/agent"
+	"github.com/matteo-psnt/termwise/internal/config"
+	"github.com/matteo-psnt/termwise/internal/theme"
+	"github.com/matteo-psnt/termwise/internal/tui/look"
 )
 
 // newScreen is a model as it stands on an 80x30 terminal, in the given state.
@@ -47,12 +53,26 @@ func whyNotScreen(t *testing.T) Model {
 	return update(t, settled(m), key('d', "d"))
 }
 
-func modelPickerScreen(t *testing.T) Model {
+func pickerFilterScreen(t *testing.T) Model {
 	m := newScreen(t, stateSlashPicker)
-	p := newSlashPicker("/model", "Model", "", simpleOptions([]string{"a", "b"}), "b")
-	p.filterable = true
+	p := newSlashPicker("/model", "Model", "", letters(), "aa")
 	m.slashPicker = &p
-	return m
+	return update(t, m, key('/', "/"))
+}
+
+func configFilterScreen(t *testing.T) Model {
+	m := newScreen(t, stateIdle).openConfigEditor()
+	def, ok := config.FindSetting("theme")
+	if !ok {
+		t.Fatal("no theme setting")
+	}
+	return update(t, openConfigValuePicker(m, def), key('/', "/"))
+}
+
+// filterText reads the filter off the picker's first line.
+func filterText(p *slashPicker) string {
+	view := ansi.Strip(p.list.View(newRenderer(true, theme.Get(""), 80).look, p.rowTexts(), func(int) look.Item { return look.Item{} })[0])
+	return strings.TrimSuffix(strings.TrimPrefix(view, "Filter: "), "▌")
 }
 
 // textFields is every place text can be typed, and where the text ends up.
@@ -82,7 +102,8 @@ var textFields = map[string]struct {
 		func(t *testing.T) Model { return newScreen(t, stateHistSearch) },
 		func(m Model) string { return m.histSearch.query },
 	},
-	"picker filter": {modelPickerScreen, func(m Model) string { return m.slashPicker.filter }},
+	"picker filter": {pickerFilterScreen, func(m Model) string { return filterText(m.slashPicker) }},
+	"config filter": {configFilterScreen, func(m Model) string { return filterText(m.configEditor.valuePicker) }},
 }
 
 func TestQuestionMarkIsTypedIntoTextFields(t *testing.T) {
@@ -120,7 +141,7 @@ func TestPasteGoesToTheOpenField(t *testing.T) {
 			t.Errorf("%s: text = %q after a paste, want it there", name, got)
 		}
 	}
-	for _, name := range []string{"why not", "ask", "history search", "picker filter"} {
+	for _, name := range []string{"why not", "ask", "history search", "picker filter", "config filter"} {
 		f := textFields[name]
 		m := update(t, f.open(t), tea.PasteMsg{Content: "one  two\r\nthree\n"})
 		if got := f.text(m); got != "one  two three" {

@@ -7,13 +7,11 @@ import (
 
 	"github.com/matteo-psnt/termwise/internal/config"
 	"github.com/matteo-psnt/termwise/internal/provider"
-	"github.com/matteo-psnt/termwise/internal/tui/look"
 )
 
-var authMethods = []struct {
-	id    string
-	label string
-}{
+type authMethod struct{ id, label string }
+
+var authMethods = []authMethod{
 	{"env", "Environment variable"},
 	{"keychain", "System keychain"},
 	{"cmd", "Shell command"},
@@ -69,17 +67,12 @@ func envVarDetected(providerName string) bool {
 	return defVar != "" && os.Getenv(defVar) != ""
 }
 
-// authMethodItems lists the auth methods. currentMethod is marked current;
-// showDetected notes a default env var that is already set.
-func authMethodItems(providerName, currentMethod string, showDetected bool) []look.Item {
-	items := make([]look.Item, len(authMethods))
+func authMethodNames() []string {
+	out := make([]string, len(authMethods))
 	for i, a := range authMethods {
-		items[i] = look.Item{Title: a.label, Current: a.id == currentMethod}
-		if showDetected && a.id == "env" && envVarDetected(providerName) {
-			items[i].Badge = "✓ " + config.DefaultEnvVar(providerName) + " is set"
-		}
+		out[i] = a.label
 	}
-	return items
+	return out
 }
 
 // newValueInput is the text field for a key, variable, command or URL, sized
