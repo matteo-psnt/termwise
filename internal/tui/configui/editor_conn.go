@@ -14,23 +14,25 @@ func (m *editorModel) resetConnectivity() {
 	m.connChecked = false
 	m.connOK = false
 	m.connErr = ""
+	m.connCheck++
 }
 
 func (m editorModel) checkConnectivityCmd() tea.Cmd {
+	check := m.connCheck
 	providerName := m.cfg.SelectedProvider
 	pc, ok := m.cfg.Providers[providerName]
 	if !ok {
 		return func() tea.Msg {
-			return editorConnMsg{ok: false, err: fmt.Errorf("provider not configured")}
+			return editorConnMsg{check: check, err: fmt.Errorf("provider not configured")}
 		}
 	}
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		if err := config.CheckProviderConnectivity(ctx, providerName, pc); err != nil {
-			return editorConnMsg{ok: false, err: err}
+			return editorConnMsg{check: check, err: err}
 		}
-		return editorConnMsg{ok: true}
+		return editorConnMsg{check: check, ok: true}
 	}
 }
 

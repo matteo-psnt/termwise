@@ -34,6 +34,9 @@ func (m editorModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 
 	case editorConnMsg:
+		if msg.check != m.connCheck {
+			return m, nil
+		}
 		m.connChecked = true
 		m.connOK = msg.ok
 		if msg.err != nil {

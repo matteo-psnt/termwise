@@ -25,6 +25,7 @@ type editorModel struct {
 	connChecked bool
 	connOK      bool
 	connErr     string
+	connCheck   int // numbers the checks, so a superseded one's result is dropped
 
 	// Sub-models — at most one non-nil at a time.
 	modelPicker *modelPickerModel

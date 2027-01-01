@@ -57,6 +57,11 @@ func (m modelPickerModel) Update(msg tea.Msg) (modelPickerModel, tea.Cmd) {
 		return m, cmd
 
 	case editorModelsMsg:
+		// A picker closed while loading leaves its request running, and the
+		// result would reach whichever picker is open by then.
+		if msg.picker != m.spin.ID() {
+			return m, nil
+		}
 		m.loading = false
 		if msg.err != nil {
 			m.err = msg.err.Error()
@@ -125,6 +130,7 @@ func providerDisplay(name string) string {
 }
 
 func (m modelPickerModel) fetchCmd() tea.Cmd {
+	picker := m.spin.ID()
 	provider := m.provider
 	pc := m.pc
 	return func() tea.Msg {
@@ -132,8 +138,8 @@ func (m modelPickerModel) fetchCmd() tea.Cmd {
 		defer cancel()
 		models, err := config.ListProviderModels(ctx, provider, pc)
 		if err != nil {
-			return editorModelsMsg{providerName: provider, err: fmt.Errorf("listing models: %w", err)}
+			return editorModelsMsg{picker: picker, err: fmt.Errorf("listing models: %w", err)}
 		}
-		return editorModelsMsg{providerName: provider, models: models}
+		return editorModelsMsg{picker: picker, models: models}
 	}
 }
