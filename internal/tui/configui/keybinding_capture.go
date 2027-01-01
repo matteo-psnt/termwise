@@ -1,6 +1,9 @@
 package configui
 
 import (
+	"os"
+	"path/filepath"
+
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/matteo-psnt/termwise/internal/keybinding"
@@ -52,10 +55,7 @@ func (m keybindingModel) View(w int) string {
 	s := m.styles.look
 	p := look.Panel{Title: "Shell keybinding"}
 	if m.confirming {
-		p.Body = []string{
-			s.Bold.Render(keybinding.Label(m.captured)),
-			s.Faint.Render(`Takes effect in new terminals, or run: eval "$(termwise init zsh)"`),
-		}
+		p.Body = append([]string{s.Bold.Render(keybinding.Label(m.captured))}, s.Prose(reloadHint(), w)...)
 		p.Hints = []string{"enter", "save", "any other key", "try again"}
 	} else {
 		p.Sub = "Now " + keybinding.Label(m.current)
@@ -65,4 +65,17 @@ func (m keybindingModel) View(w int) string {
 		}
 	}
 	return s.Panel(p, w)
+}
+
+// reloadHint says when a new binding applies, with the command that applies
+// it now in the user's shell when termwise has an integration for it.
+func reloadHint() string {
+	const hint = "Takes effect in new terminals"
+	switch shell := filepath.Base(os.Getenv("SHELL")); shell {
+	case "zsh", "bash":
+		return hint + `, or run: eval "$(termwise init ` + shell + `)"`
+	case "fish":
+		return hint + ", or run: termwise init fish | source"
+	}
+	return hint
 }
