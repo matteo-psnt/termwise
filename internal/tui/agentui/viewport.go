@@ -1,44 +1,20 @@
 package agentui
 
-import "strings"
+import "charm.land/lipgloss/v2"
 
 // popupHeight is the maximum number of terminal lines the TUI occupies.
 // Inline mode (no alt screen) renders in place, so we cap the height to
 // keep it feeling like a sized popup rather than a full-page takeover.
 const popupHeight = 30
 
-// inputRowHeight returns the row count of the input section between the
-// viewport's bottom separator and the status line's top separator.
+// inputRowHeight returns the row count of what renderedView draws between the
+// two separators.
 func (m Model) inputRowHeight() int {
-	switch m.state {
-	case stateApproval, stateCommandProposal, stateCommandProposalEdit:
-		// The command block wraps to the viewport width and approval adds a
-		// reason line, so both are variable height — measure rather than assume.
-		if md := modeFor(m.state); md != nil {
-			// The width alone: viewportDims measures this row to fit the height.
-			return strings.Count(md.renderInputRow(m, max(m.width, 10)), "\n") + 1
-		}
-		return 4
-	case stateAskPicker:
-		if m.pending.picker != nil {
-			return strings.Count(m.pending.picker.View(m.renderer), "\n") + 1
-		}
-	case stateSlashPicker:
-		if m.slashPicker != nil {
-			return strings.Count(m.slashPicker.View(m.renderer), "\n") + 1
-		}
-	case stateConfigEditor:
-		if m.configEditor != nil {
-			return strings.Count(configEditorMode{}.renderInputRow(m, 0), "\n") + 1
-		}
-	case stateIdle:
-		// The idle prompt is a textarea that grows with multi-line input.
-		return strings.Count(idleMode{}.renderInputRow(m, 0), "\n") + 1
-	case stateThinking, stateJudging:
-		// The live input; the working line sits above the box.
-		return strings.Count(idleMode{}.renderInputRow(m, 0), "\n") + 1
+	if m.showHelp {
+		return lipgloss.Height(m.renderHelpOverlay())
 	}
-	return 1
+	// The width alone: viewportDims measures this row to fit the height.
+	return lipgloss.Height(m.renderInputRow(max(m.width, 10)))
 }
 
 // totalViewHeight returns the total row count of the View() output for the

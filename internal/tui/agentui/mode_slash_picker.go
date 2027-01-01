@@ -16,18 +16,16 @@ func (slashPickerMode) handleKey(m Model, msg tea.KeyPressMsg) (tea.Model, tea.C
 	m.slashPicker = &updated
 	cmd := findSlashCommand(updated.cmd)
 	switch {
-	case res.cancelled:
+	case res.cancelled, res.submitted, res.session:
 		m.slashPicker = nil
 		m.state = stateIdle
+		// Undo the preview even for a pick: if the command fails, what was in
+		// use before it still is.
 		if cmd != nil && cmd.Preview != nil {
 			m = cmd.Preview(m, updated.current)
 			m.refreshViewport()
 		}
-		return m, nil
-	case res.submitted, res.session:
-		m.slashPicker = nil
-		m.state = stateIdle
-		if cmd == nil {
+		if cmd == nil || res.cancelled {
 			return m, nil
 		}
 		if res.session && cmd.Session != nil {
