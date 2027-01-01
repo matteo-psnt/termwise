@@ -12,6 +12,7 @@ import (
 
 	"github.com/matteo-psnt/termwise/internal/agent/agenttest"
 	"github.com/matteo-psnt/termwise/internal/history"
+	"github.com/matteo-psnt/termwise/internal/testenv"
 )
 
 // captureStdout runs fn with os.Stdout redirected and returns what it wrote.
@@ -100,24 +101,25 @@ func TestPipedStdinIsAppendedToThePrompt(t *testing.T) {
 			t.Errorf("prompt = %q, want %q", got, want)
 		}
 	})
-	withStdin(t, "", func() {
-		if got, _ := appendPromptStdin("just this"); got != "just this" {
-			t.Errorf("empty pipe changed the prompt to %q", got)
-		}
-	})
+	for _, blank := range []string{"", "\n", "\n\n"} {
+		withStdin(t, blank, func() {
+			if got, _ := appendPromptStdin("just this"); got != "just this" {
+				t.Errorf("pipe holding only %q changed the prompt to %q", blank, got)
+			}
+		})
+	}
 }
 
 // Every tw ask run is logged with what it produced: text, a command, or the
 // error it ended on.
 func TestAskExchangesAreLoggedByKind(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
+	cfgPath := testenv.Isolate(t)
 	rt := runtimeContext{providerName: "fake", modelID: "m1"}
 	logAskExchange(rt, "q text", finalOutput{Content: "an answer"}, nil)
 	logAskExchange(rt, "q cmd", finalOutput{Command: true, Content: "ls"}, nil)
 	logAskExchange(rt, "q err", finalOutput{}, errors.New("rate limited"))
 
-	got, err := history.NewExchangeLog(filepath.Join(home, ".config", "termwise")).Load()
+	got, err := history.NewExchangeLog(filepath.Dir(cfgPath)).Load()
 	if err != nil {
 		t.Fatal(err)
 	}

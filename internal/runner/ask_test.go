@@ -12,7 +12,7 @@ import (
 	"charm.land/fantasy"
 
 	"github.com/matteo-psnt/termwise/internal/agent/agenttest"
-	"github.com/matteo-psnt/termwise/internal/provider"
+	"github.com/matteo-psnt/termwise/internal/testenv"
 )
 
 func runTestAsk(t *testing.T, m *agenttest.Model, llmJudge bool) finalOutput {
@@ -192,12 +192,7 @@ func TestAskSessionIsCapped(t *testing.T) {
 
 // A script may leave stdin open, and then waiting for it never ends.
 func TestAskReportsMissingSetupWithoutReadingStdin(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
-	for _, p := range provider.Catalog() {
-		if p.DefaultEnvVar != "" {
-			t.Setenv(p.DefaultEnvVar, "")
-		}
-	}
+	testenv.Isolate(t)
 	r, w, err := os.Pipe()
 	if err != nil {
 		t.Fatal(err)

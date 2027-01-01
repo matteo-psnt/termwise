@@ -1,8 +1,6 @@
 package main
 
 import (
-	"charm.land/fantasy"
-
 	"errors"
 	"fmt"
 	"os"
@@ -10,6 +8,7 @@ import (
 	"runtime/debug"
 	"strings"
 
+	"charm.land/fantasy"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/spf13/cobra"
 
@@ -45,13 +44,13 @@ func versionString() string {
 	return fmt.Sprintf("%s (%s)", v, c)
 }
 
-// buildVersion fills in what ldflags left at its default from the Go build
-// info: `go install …@latest` stamps the module version, and a build from a
-// checkout stamps the VCS revision. Values set by goreleaser always win.
 // pseudoVersion matches a Go pseudo-version such as
 // v0.1.2-0.20261022043432-ebe03eab4f9c, with any +build suffix.
 var pseudoVersion = regexp.MustCompile(`[-.](0\.)?\d{14}-[0-9a-f]{12}(\+[0-9A-Za-z.-]+)?$`)
 
+// buildVersion fills in what ldflags left at its default from the Go build
+// info: `go install …@latest` stamps the module version, and a build from a
+// checkout stamps the VCS revision. Values set by goreleaser always win.
 func buildVersion(version, commit string, info *debug.BuildInfo) (string, string) {
 	if info == nil {
 		return version, commit

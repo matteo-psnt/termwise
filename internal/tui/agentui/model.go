@@ -128,11 +128,6 @@ func newModel(cfg modelConfig) Model {
 	sp := spinner.New()
 	sp.Spinner = spinner.MiniDot
 
-	contextWindow := 32_000
-	if md, ok := catalog.Lookup(cfg.providerName, cfg.modelID); ok && md.ContextWindow > 0 {
-		contextWindow = md.ContextWindow
-	}
-
 	ctx, cancel := newGenerationContext()
 	suggestionCtx, suggestionCancel := context.WithCancel(context.Background())
 
@@ -144,7 +139,7 @@ func newModel(cfg modelConfig) Model {
 		system:           cfg.system,
 		toolDefs:         cfg.toolDefs,
 		shellWidget:      cfg.shellWidget,
-		contextWindow:    contextWindow,
+		contextWindow:    contextWindowFor(cfg.providerName, cfg.modelID),
 		llmJudge:         cfg.llmJudge,
 		suggestions:      cfg.suggestions,
 		effort:           cfg.effort,
@@ -528,7 +523,7 @@ func (m *Model) applyTheme(name string) {
 	m.input.SetStyles(inputStyles(m.hasDarkBg, m.renderer.styles.Suggestion))
 }
 
-// openSlashPicker activates the slash-picker sub-TUI for the given command.
+// handleInitialPrompt sends the prompt tw was started with.
 func (m Model) handleInitialPrompt(prompt string) (tea.Model, tea.Cmd) {
 	if m.state != stateIdle {
 		return m, nil
@@ -597,10 +592,7 @@ func workDirFull() string {
 
 // workDirShort is the working directory with the home directory as ~.
 func workDirShort() string {
-	wd, err := os.Getwd()
-	if err != nil {
-		return "."
-	}
+	wd := workDirFull()
 	if home, err := os.UserHomeDir(); err == nil && home != "" {
 		if wd == home {
 			return "~"

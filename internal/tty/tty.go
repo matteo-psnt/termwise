@@ -1,6 +1,6 @@
 // Package tty holds the small terminal helpers shared by the CLI and the TUIs:
-// detecting a terminal, reading piped stdin, prompting for a secret without
-// echo, and asking the terminal where the cursor is.
+// detecting a terminal, reading piped stdin, and asking the terminal where the
+// cursor is.
 package tty
 
 import (
@@ -31,31 +31,6 @@ func ReadPiped(f *os.File) (string, bool, error) {
 		return "", true, err
 	}
 	return strings.TrimRight(string(data), "\n"), true, nil
-}
-
-// ReadSecret reads one secret, such as an API key, from stdin. A piped stdin
-// is read whole, so scripts can supply it; on a terminal, prompt is written to
-// stderr (keeping stdout clean) and the input is read without echo. Surrounding
-// whitespace is trimmed, and an empty result is an error.
-func ReadSecret(prompt string) (string, error) {
-	var raw []byte
-	var err error
-	if IsTerminal(os.Stdin) {
-		fmt.Fprint(os.Stderr, prompt)
-		raw, err = term.ReadPassword(int(os.Stdin.Fd()))
-		// ReadPassword swallows the Enter, so end the prompt line ourselves.
-		fmt.Fprintln(os.Stderr)
-	} else {
-		raw, err = io.ReadAll(os.Stdin)
-	}
-	if err != nil {
-		return "", fmt.Errorf("reading key: %w", err)
-	}
-	key := strings.TrimSpace(string(raw))
-	if key == "" {
-		return "", errors.New("no key given")
-	}
-	return key, nil
 }
 
 // QueryCursorRow returns the cursor's current 0-indexed row by sending DSR

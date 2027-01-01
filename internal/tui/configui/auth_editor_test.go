@@ -1,40 +1,25 @@
 package configui
 
 import (
-	"context"
 	"errors"
 	"strings"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
-	"charm.land/fantasy"
 	"github.com/zalando/go-keyring"
 
 	"github.com/matteo-psnt/termwise/internal/config"
 	"github.com/matteo-psnt/termwise/internal/provider"
+	"github.com/matteo-psnt/termwise/internal/testenv"
 )
-
-// fakeList answers the "fake" provider's model list requests.
-var fakeList func(provider.Config) ([]provider.Model, error)
-
-func init() {
-	provider.Register(provider.Info{
-		Name: "fake", DisplayName: "Fake", DefaultEnvVar: "FAKE_API_KEY",
-		NewModel:   func(provider.Config) (fantasy.LanguageModel, error) { return nil, errors.New("unused") },
-		ListModels: func(_ context.Context, c provider.Config) ([]provider.Model, error) { return fakeList(c) },
-	})
-}
 
 // useFakeProvider keeps a test off the real keychain, config and network, and
 // has the fake provider accept only goodKey. It returns the last request.
 func useFakeProvider(t *testing.T, goodKey string) *provider.Config {
 	t.Helper()
-	keyring.MockInit()
-	t.Setenv("HOME", t.TempDir())
-	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	t.Setenv("FAKE_API_KEY", "")
+	testenv.Isolate(t)
 	var last provider.Config
-	fakeList = func(c provider.Config) ([]provider.Model, error) {
+	testenv.FakeModels = func(c provider.Config) ([]provider.Model, error) {
 		last = c
 		if c.APIKey != goodKey {
 			return nil, errors.New("invalid API key")
@@ -80,7 +65,7 @@ func TestAuthCheckSkipsTheModelCache(t *testing.T) {
 	if _, err := config.ListProviderModels(t.Context(), "fake", config.ProviderConfig{}); err != nil {
 		t.Fatal(err)
 	}
-	fakeList = func(provider.Config) ([]provider.Model, error) { return nil, errors.New("revoked") }
+	testenv.FakeModels = func(provider.Config) ([]provider.Model, error) { return nil, errors.New("revoked") }
 	if msg := fakeWizard("env", "").fetchModelsCmd()().(wizModelsMsg); msg.err == nil {
 		t.Error("wizard: the revoked key passed")
 	}
@@ -162,7 +147,7 @@ func TestTypedAuthValuesAreTrimmed(t *testing.T) {
 
 func TestRejectedKeyDoesNotAdviseOpeningThisScreen(t *testing.T) {
 	useFakeProvider(t, "good")
-	fakeList = func(provider.Config) ([]provider.Model, error) {
+	testenv.FakeModels = func(provider.Config) ([]provider.Model, error) {
 		return nil, provider.NewError(provider.ErrAuth, "API key invalid or expired.", nil)
 	}
 	_, err := checkAuth(t.Context(), "fake", config.ProviderConfig{Auth: "keychain"}, "bad")
