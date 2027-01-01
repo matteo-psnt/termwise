@@ -58,22 +58,20 @@ func loginOpenRouter(ctx context.Context) error {
 		return fmt.Errorf("saving the key to the keychain: %w", err)
 	}
 
-	cfgPath, err := config.DefaultConfigPath()
+	err = mutateConfig(func(cfg *config.FileConfig) error {
+		if err := config.SetAuthKeychain(cfg, "openrouter", config.DefaultKeychainEntry("openrouter")); err != nil {
+			return err
+		}
+		if pc := cfg.Providers["openrouter"]; pc.Model == "" {
+			pc.Model = catalog.DefaultModel("openrouter")
+			config.SetProvider(cfg, "openrouter", pc)
+		}
+		if cfg.SelectedProvider == "" {
+			cfg.SelectedProvider = "openrouter"
+		}
+		return nil
+	})
 	if err != nil {
-		return err
-	}
-	cfg, _, err := config.LoadConfig(cfgPath)
-	if err != nil {
-		return err
-	}
-	if err := config.SetAuthKeychain(&cfg, "openrouter", config.DefaultKeychainEntry("openrouter")); err != nil {
-		return err
-	}
-	if pc := cfg.Providers["openrouter"]; pc.Model == "" {
-		pc.Model = catalog.DefaultModel("openrouter")
-		config.SetProvider(&cfg, "openrouter", pc)
-	}
-	if err := config.SaveConfig(cfgPath, cfg); err != nil {
 		return err
 	}
 	fmt.Fprintf(os.Stderr, "Signed in to OpenRouter. Use it with `%s config use openrouter`.\n", cliname.Name())
@@ -130,31 +128,28 @@ func loginChatGPT(ctx context.Context) error {
 		return err
 	}
 
-	cfgPath, err := config.DefaultConfigPath()
+	var model string
+	err = mutateConfig(func(cfg *config.FileConfig) error {
+		pc := cfg.Providers[chatgpt.Name]
+		pc.Auth, pc.EnvVar, pc.APIKeyCmd, pc.KeychainEntry = "chatgpt", "", "", ""
+		if pc.Model == "" {
+			pc.Model = chatGPTDefaultModel(ctx)
+		}
+		model = pc.Model
+		config.SetProvider(cfg, chatgpt.Name, pc)
+		if cfg.SelectedProvider == "" {
+			cfg.SelectedProvider = chatgpt.Name
+		}
+		return nil
+	})
 	if err != nil {
-		return err
-	}
-	cfg, _, err := config.LoadConfig(cfgPath)
-	if err != nil {
-		return err
-	}
-	pc := cfg.Providers[chatgpt.Name]
-	pc.Auth, pc.EnvVar, pc.APIKeyCmd, pc.KeychainEntry = "chatgpt", "", "", ""
-	if pc.Model == "" {
-		pc.Model = chatGPTDefaultModel(ctx)
-	}
-	config.SetProvider(&cfg, chatgpt.Name, pc)
-	if cfg.SelectedProvider == "" {
-		cfg.SelectedProvider = chatgpt.Name
-	}
-	if err := config.SaveConfig(cfgPath, cfg); err != nil {
 		return err
 	}
 	who := "ChatGPT"
 	if email != "" {
 		who += " as " + email
 	}
-	fmt.Fprintf(os.Stderr, "Signed in to %s. Requests will count against your ChatGPT plan.\nUse it with `%s config use chatgpt` (model %s).\n", who, cliname.Name(), pc.Model)
+	fmt.Fprintf(os.Stderr, "Signed in to %s. Requests will count against your ChatGPT plan.\nUse it with `%s config use chatgpt` (model %s).\n", who, cliname.Name(), model)
 	return nil
 }
 

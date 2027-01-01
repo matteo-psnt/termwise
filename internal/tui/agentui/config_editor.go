@@ -101,13 +101,10 @@ func (m *Model) saveConfig(change func(*config.FileConfig)) bool {
 	if m.cfgPath == "" {
 		return true
 	}
-	cfg, exists, err := config.LoadConfig(m.cfgPath)
+	// With no file, the provider in use comes from the environment: one holding
+	// only this setting would hide it at the next start.
+	cfg, _, err := config.LoadEffective(m.cfgPath)
 	if err == nil {
-		if !exists {
-			// Running on an API key from the environment: a file holding only
-			// this setting would hide that provider at the next start.
-			cfg, _ = config.ZeroConfigDefaults()
-		}
 		if cfg.Providers == nil {
 			cfg.Providers = map[string]config.ProviderConfig{}
 		}
@@ -125,10 +122,7 @@ func (m *Model) saveConfig(change func(*config.FileConfig)) bool {
 func (m Model) openConfigEditor() Model {
 	var cfg config.FileConfig
 	if m.cfgPath != "" {
-		loaded, exists, err := config.LoadConfig(m.cfgPath)
-		if err == nil && exists {
-			cfg = loaded
-		}
+		cfg, _, _ = config.LoadEffective(m.cfgPath)
 	}
 	chooser := newSlashPicker("/config", "Settings", "", configChooserOptions(cfg), "")
 	m.configEditor = &configEditor{

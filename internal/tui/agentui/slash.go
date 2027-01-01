@@ -296,8 +296,8 @@ func configuredModelOptions(m Model) []slashOption {
 	if m.cfgPath == "" {
 		return nil
 	}
-	cfg, exists, err := config.LoadConfig(m.cfgPath)
-	if err != nil || !exists || len(cfg.Providers) == 0 {
+	cfg, _, err := config.LoadEffective(m.cfgPath)
+	if err != nil {
 		return nil
 	}
 
@@ -544,8 +544,8 @@ func fetchLiveModels(cfgPath string) tea.Cmd {
 	if cfgPath == "" {
 		return nil
 	}
-	cfg, exists, err := config.LoadConfig(cfgPath)
-	if err != nil || !exists {
+	cfg, _, err := config.LoadEffective(cfgPath)
+	if err != nil {
 		return nil
 	}
 	var cmds []tea.Cmd

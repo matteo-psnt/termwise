@@ -28,10 +28,7 @@ func (m editorModel) checkConnectivityCmd() tea.Cmd {
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		models, err := listModels(ctx, providerName, pc, newKey)
-		if err == nil && len(models) == 0 {
-			err = fmt.Errorf("no models returned by %s", providerName)
-		}
+		_, err := checkAuth(ctx, providerName, pc, newKey)
 		return editorConnMsg{check: check, ok: err == nil, err: err}
 	}
 }
