@@ -20,6 +20,8 @@ type Step struct {
 	Text      string
 	ToolCalls []ToolCall
 	Usage     fantasy.Usage
+	// Finish is why the response ended; empty means it ended normally.
+	Finish fantasy.FinishReason
 	// Err makes the step fail instead of responding.
 	Err error
 	// Block makes the step wait for its context to end before failing.
@@ -110,6 +112,9 @@ func (m *Model) Stream(ctx context.Context, call fantasy.Call) (fantasy.StreamRe
 		finish := fantasy.FinishReasonStop
 		if len(s.ToolCalls) > 0 {
 			finish = fantasy.FinishReasonToolCalls
+		}
+		if s.Finish != "" {
+			finish = s.Finish
 		}
 		parts = append(parts, fantasy.StreamPart{Type: fantasy.StreamPartTypeFinish, FinishReason: finish, Usage: s.Usage})
 		for _, p := range parts {
