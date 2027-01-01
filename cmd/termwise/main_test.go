@@ -57,6 +57,7 @@ func TestCommandLineParsing(t *testing.T) {
 		{"help me find files --size big", &call{"root", false, strings.Fields("help me find files --size big")}, ""},
 		{"init a repo with --bare", &call{"root", false, strings.Fields("init a repo with --bare")}, ""},
 		{"init zsh plugins for me", &call{"root", false, strings.Fields("init zsh plugins for me")}, ""},
+		{"init a project and --install", &call{"root", false, strings.Fields("init a project and --install")}, ""},
 
 		{"--help", nil, "Available Commands:"},
 		{"--version", nil, "version"},
@@ -69,6 +70,11 @@ func TestCommandLineParsing(t *testing.T) {
 		{"init", nil, "accepts 1 arg(s), received 0"},
 		{"init zsh", nil, ""},
 		{"init zhs", nil, "unsupported shell"},
+		{"init zsh --install", nil, ".zshrc"},
+		{"init --install zsh", nil, ".zshrc"},
+		{"init --install", nil, "$SHELL is not set"},
+		{"init zhs --install", nil, "supported: zsh, bash, fish"},
+		{"init --install a project", nil, "accepts at most 1 arg(s)"},
 	} {
 		for _, prefix := range []string{"", "--session-id 7 "} {
 			line := prefix + tt.line

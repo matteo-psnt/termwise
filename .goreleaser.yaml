@@ -55,10 +55,8 @@ brews:
     test: |
       system "#{bin}/termwise", "--version"
     caveats: |
-      Add the shell integration to your rc file:
-        eval "$(termwise init zsh)"     # ~/.zshrc
-        eval "$(termwise init bash)"    # ~/.bashrc
-        termwise init fish | source     # ~/.config/fish/config.fish
+      Add the shell integration, then open a new terminal:
+        termwise init --install
 
       Then choose a provider:
         tw config

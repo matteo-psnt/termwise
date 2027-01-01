@@ -11,22 +11,31 @@ import (
 )
 
 var initCmd = &cobra.Command{
-	Use:   "init <shell>",
+	Use:   "init [zsh|bash|fish]",
 	Short: "Output shell integration setup code",
-	Long: `Output shell integration setup for your rc file.
+	Long: `Output shell integration setup for your shell's startup file.
 
-Add to ~/.zshrc:
-  eval "$(termwise init zsh)"
+  termwise init --install    add it to that file, for the shell in $SHELL
 
-	Add to ~/.bashrc:
-  eval "$(termwise init bash)"
-
-  Add to ~/.config/fish/config.fish:
-  termwise init fish | source`,
+Or add the line yourself:
+  eval "$(termwise init zsh)"     # ~/.zshrc
+  eval "$(termwise init bash)"    # ~/.bashrc, or ~/.bash_profile on macOS
+  termwise init fish | source     # ~/.config/fish/config.fish`,
 	Args:          cobra.ArbitraryArgs,
 	SilenceUsage:  true,
 	SilenceErrors: true,
 	RunE: func(cmd *cobra.Command, args []string) error {
+		install, _ := cmd.Flags().GetBool("install")
+		// Flag parsing stops at the first word, so that prompts keep theirs.
+		if len(args) == 2 && args[1] == "--install" {
+			install, args = true, args[:1]
+		}
+		if install {
+			if err := cobra.MaximumNArgs(1)(cmd, args); err != nil {
+				return err
+			}
+			return installInit(cmd.OutOrStdout(), strings.Join(args, ""))
+		}
 		if len(args) == 0 {
 			return cobra.ExactArgs(1)(cmd, args)
 		}
@@ -44,10 +53,18 @@ Add to ~/.zshrc:
 		case "fish":
 			fmt.Print(fishSetup(kb))
 		default:
-			return fmt.Errorf("unsupported shell %q — supported: zsh, bash, fish", args[0])
+			return unsupportedShell(args[0])
 		}
 		return nil
 	},
+}
+
+func init() {
+	initCmd.Flags().Bool("install", false, "Add the setup line to your shell's startup file")
+}
+
+func unsupportedShell(shell string) error {
+	return fmt.Errorf("unsupported shell %q — supported: zsh, bash, fish", shell)
 }
 
 // readKeybinding returns the configured keybinding, defaulting to "^T".
