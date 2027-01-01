@@ -64,3 +64,12 @@ func (commandProposalEditMode) renderInputRow(m Model, vpW int) string {
 func (commandProposalEditMode) helpBindings(_ Model) []binding {
 	return commandProposalEditKeys.help()
 }
+
+// editCommandProposal loads the proposed command into the input for editing.
+func (m Model) editCommandProposal() (tea.Model, tea.Cmd) {
+	m.proposal.draft = m.input.Value()
+	m.input.SetValue(m.shellCommand)
+	m.input.CursorEnd()
+	m.state = stateCommandProposalEdit
+	return m, nil
+}

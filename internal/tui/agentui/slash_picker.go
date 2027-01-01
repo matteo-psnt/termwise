@@ -226,3 +226,10 @@ func (p slashPicker) View(r Renderer) string {
 	}
 	return s.Panel(panel, w)
 }
+
+// openSlashPicker activates the slash-picker sub-TUI for the given command.
+func (m Model) openSlashPicker(p slashPicker) (tea.Model, tea.Cmd) {
+	m.slashPicker = &p
+	m.state = stateSlashPicker
+	return m, nil
+}

@@ -76,3 +76,10 @@ func newStyles(hasDarkBg bool, palette theme.Palette) Styles {
 		HelpDesc:    lipgloss.NewStyle().Faint(true),
 	}
 }
+
+// applyTheme rebuilds the renderer with the given theme name.
+func (m *Model) applyTheme(name string) {
+	m.themeName = name
+	m.renderer = newRenderer(m.hasDarkBg, theme.Get(name), m.renderWidth())
+	m.input.SetStyles(inputStyles(m.hasDarkBg, m.renderer.styles.Suggestion))
+}
