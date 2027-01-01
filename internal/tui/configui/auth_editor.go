@@ -3,7 +3,6 @@ package configui
 import (
 	"cmp"
 	"context"
-	"fmt"
 	"strings"
 	"time"
 
@@ -31,8 +30,6 @@ type authEditorModel struct {
 	spin     spinner.Model
 	provider string
 	existing config.ProviderConfig
-	isActive bool // whether this is the active provider
-	connOK   bool // whether the provider is already verified
 
 	step         authStep
 	methodCursor int
@@ -51,7 +48,7 @@ type authEditorModel struct {
 	cancelled bool
 }
 
-func newAuthEditor(provider string, pc config.ProviderConfig, isActive bool, connOK bool, styles configStyles) authEditorModel {
+func newAuthEditor(provider string, pc config.ProviderConfig, styles configStyles) authEditorModel {
 	sp := spinner.New()
 	sp.Spinner = spinner.Dot
 
@@ -75,8 +72,6 @@ func newAuthEditor(provider string, pc config.ProviderConfig, isActive bool, con
 		input:        ti,
 		provider:     provider,
 		existing:     pc,
-		isActive:     isActive,
-		connOK:       connOK,
 		methodCursor: methodCursor,
 	}
 
@@ -152,27 +147,11 @@ func (m authEditorModel) handlePickMethod(msg tea.KeyPressMsg) (authEditorModel,
 			m.methodCursor++
 		}
 	case "enter", " ":
-		selected := authMethods[m.methodCursor].id
-		existingAuth := m.existing.Auth
-		if existingAuth == "" {
-			existingAuth = "env"
-		}
-		// Already on this method and provider is connected — nothing to do.
-		if selected == existingAuth && m.isActive && m.connOK {
-			m.cancelled = true
-			m.done = true
-			return m, nil
-		}
-		m.method = selected
+		m.method = authMethods[m.methodCursor].id
 		m.setupInput()
-		// Env var already detected — skip entry, go straight to verify.
-		if selected == "env" && envVarDetected(m.provider) {
-			m.input.Blur()
-			m.step = authStepVerify
-			return m, tea.Batch(m.spin.Tick, m.verifyCmd())
-		}
-		// Same non-keychain method: skip entry, re-verify immediately.
-		if selected == existingAuth && selected != "keychain" {
+		// Switching to a variable that is already set leaves nothing to type.
+		// The method in use always opens its value, the only way to change it.
+		if m.method == "env" && cmp.Or(m.existing.Auth, "env") != "env" && envVarDetected(m.provider) {
 			m.input.Blur()
 			m.step = authStepVerify
 			return m, tea.Batch(m.spin.Tick, m.verifyCmd())
@@ -236,42 +215,21 @@ func (m *authEditorModel) setupInput() {
 	m.input.Focus()
 }
 
-// buildResult constructs the ProviderConfig from the current input state.
+// buildResult applies the current input to the provider's existing config.
 func (m authEditorModel) buildResult() config.ProviderConfig {
-	if m.method == "keychain" {
-		return config.ProviderConfig{
-			Auth:          "keychain",
-			KeychainEntry: config.DefaultKeychainEntry(m.provider),
-		}
-	}
-	return buildProviderConfigFromAuthInput(m.provider, m.method, m.input.Value(), m.fallback)
+	return buildProviderConfigFromAuthInput(m.existing, m.provider, m.method, m.input.Value(), m.fallback)
 }
 
 func (m authEditorModel) verifyCmd() tea.Cmd {
 	provider := m.provider
-	method := m.method
 	inputVal := m.input.Value()
-	fallback := m.fallback
+	pc := m.buildResult()
 
 	return func() tea.Msg {
-		var pc config.ProviderConfig
-		if method == "keychain" {
-			if err := config.StoreKeychain(provider, inputVal); err != nil {
-				return editorAuthMsg{providerName: provider, ok: false, err: fmt.Errorf("keychain write: %w", err)}
-			}
-			pc = config.ProviderConfig{
-				Auth:          "keychain",
-				KeychainEntry: config.DefaultKeychainEntry(provider),
-			}
-		} else {
-			pc = buildProviderConfigFromAuthInput(provider, method, inputVal, fallback)
-		}
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		if err := config.CheckProviderConnectivity(ctx, provider, pc); err != nil {
-			return editorAuthMsg{providerName: provider, ok: false, err: err}
-		}
-		return editorAuthMsg{providerName: provider, ok: true}
+		_, err := checkAuth(ctx, provider, pc, inputVal)
+		return editorAuthMsg{providerName: provider, ok: err == nil, err: err}
 	}
 }
 

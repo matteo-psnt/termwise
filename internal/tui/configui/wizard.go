@@ -3,7 +3,6 @@ package configui
 import (
 	"cmp"
 	"context"
-	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -423,65 +422,30 @@ func (m *wizardModel) setupEnterValue() {
 	m.input.Focus()
 }
 
-// fetchModelsCmd builds the ProviderConfig from wizard state and calls ListModels.
+// providerConfig is the provider's config as entered so far.
+func (m wizardModel) providerConfig() config.ProviderConfig {
+	return buildProviderConfigFromAuthInput(config.ProviderConfig{Model: m.modelID}, m.provider, m.authMethod, m.input.Value(), m.enterFallback)
+}
+
+// fetchModelsCmd checks the value entered by listing the provider's models.
 func (m wizardModel) fetchModelsCmd() tea.Cmd {
 	provider := m.provider
-	authMethod := m.authMethod
 	inputVal := m.input.Value()
-	fallback := m.enterFallback
+	pc := m.providerConfig()
 
 	return func() tea.Msg {
-		val := inputVal
-		if val == "" {
-			val = fallback
-		}
-
-		pc := buildProviderConfigFromAuthInput(provider, authMethod, val, fallback)
-		if authMethod == "keychain" {
-			// val is the raw API key — store it in the keychain.
-			if err := config.StoreKeychain(provider, val); err != nil {
-				return wizModelsMsg{err: fmt.Errorf("keychain write: %w", err)}
-			}
-			pc = config.ProviderConfig{
-				Auth:          "keychain",
-				KeychainEntry: config.DefaultKeychainEntry(provider),
-			}
-		}
-
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
-
-		models, err := config.ListProviderModels(ctx, provider, pc)
-		if err != nil {
-			return wizModelsMsg{err: fmt.Errorf("listing models: %w", err)}
-		}
-		if len(models) == 0 {
-			return wizModelsMsg{err: fmt.Errorf("no models returned by %s", provider)}
-		}
-		return wizModelsMsg{models: models}
+		models, err := checkAuth(ctx, provider, pc, inputVal)
+		return wizModelsMsg{models: models, err: err}
 	}
 }
 
 // saveConfig builds the final config and stores it on m.Result.
 func (m *wizardModel) saveConfig() {
-	val := m.input.Value()
-	if val == "" {
-		val = m.enterFallback
-	}
-
-	pc := buildProviderConfigFromAuthInput(m.provider, m.authMethod, val, m.enterFallback)
-	pc.Model = m.modelID
-	if m.authMethod == "keychain" {
-		pc = config.ProviderConfig{
-			Auth:          "keychain",
-			KeychainEntry: config.DefaultKeychainEntry(m.provider),
-			Model:         m.modelID,
-		}
-	}
-
 	cfg := config.FileConfig{
 		SelectedProvider: m.provider,
-		Providers:        map[string]config.ProviderConfig{m.provider: pc},
+		Providers:        map[string]config.ProviderConfig{m.provider: m.providerConfig()},
 	}
 	if m.askTheme && m.themeName != theme.DefaultName {
 		cfg.Settings.Theme = m.themeName

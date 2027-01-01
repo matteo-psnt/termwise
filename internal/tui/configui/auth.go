@@ -86,7 +86,6 @@ func authMethodItems(providerName, currentMethod string, showDetected bool) []lo
 // to sit inside a look field.
 func newValueInput() textinput.Model {
 	ti := textinput.New()
-	ti.CharLimit = 256
 	ti.Prompt = ""
 	ti.SetWidth(64)
 	return ti
