@@ -21,7 +21,7 @@ type modelPickerModel struct {
 	spin     spinner.Model
 	provider string
 	pc       config.ProviderConfig
-	current  string // pre-select this model ID after load
+	newKey   string // the provider's key when it is not in the keychain yet
 	models   []provider.Model
 	cursor   int
 	loading  bool
@@ -32,7 +32,7 @@ type modelPickerModel struct {
 	cancelled bool
 }
 
-func newModelPicker(provider string, pc config.ProviderConfig, current string, styles configStyles) modelPickerModel {
+func newModelPicker(provider string, pc config.ProviderConfig, newKey string, styles configStyles) modelPickerModel {
 	sp := spinner.New()
 	sp.Spinner = spinner.Dot
 	return modelPickerModel{
@@ -40,7 +40,7 @@ func newModelPicker(provider string, pc config.ProviderConfig, current string, s
 		spin:     sp,
 		provider: provider,
 		pc:       pc,
-		current:  current,
+		newKey:   newKey,
 		loading:  true,
 	}
 }
@@ -57,6 +57,11 @@ func (m modelPickerModel) Update(msg tea.Msg) (modelPickerModel, tea.Cmd) {
 		return m, cmd
 
 	case editorModelsMsg:
+		// A picker closed while loading leaves its request running, and the
+		// result would reach whichever picker is open by then.
+		if msg.picker != m.spin.ID() {
+			return m, nil
+		}
 		m.loading = false
 		if msg.err != nil {
 			m.err = msg.err.Error()
@@ -65,7 +70,7 @@ func (m modelPickerModel) Update(msg tea.Msg) (modelPickerModel, tea.Cmd) {
 		m.models = msg.models
 		m.cursor = 0
 		for i, mod := range m.models {
-			if mod.ID == m.current {
+			if mod.ID == m.pc.Model {
 				m.cursor = i
 				break
 			}
@@ -97,23 +102,23 @@ func (m modelPickerModel) Update(msg tea.Msg) (modelPickerModel, tea.Cmd) {
 	return m, nil
 }
 
-func (m modelPickerModel) View() string {
+func (m modelPickerModel) View(w int) string {
 	s := m.styles.look
 	p := look.Panel{Title: "Model", Sub: providerDisplay(m.provider)}
 	switch {
 	case m.loading && len(m.models) == 0:
 		p.Body = []string{s.State(look.Busy, "Fetching models…", m.spin.View())}
 	case m.err != "":
-		p.Body = []string{s.State(look.Failed, ansi.Wrap(m.err, look.Inner(panelWidth)-2, ""), "")}
+		p.Body = []string{s.State(look.Failed, ansi.Wrap(m.err, look.Inner(w)-2, ""), "")}
 	default:
 		from, to := look.Window(m.cursor, len(m.models), listRows)
 		items := make([]look.Item, 0, to-from)
 		for _, mod := range m.models[from:to] {
-			items = append(items, look.Item{Title: cmp.Or(mod.DisplayName, mod.ID), Current: mod.ID == m.current})
+			items = append(items, look.Item{Title: cmp.Or(mod.DisplayName, mod.ID), Current: mod.ID == m.pc.Model})
 		}
 		p.Body = s.List(items, m.cursor-from, from, len(m.models))
 	}
-	return s.Panel(p, panelWidth)
+	return s.Panel(p, w)
 }
 
 // providerDisplay is a provider's display name, or its id when unknown.
@@ -125,15 +130,17 @@ func providerDisplay(name string) string {
 }
 
 func (m modelPickerModel) fetchCmd() tea.Cmd {
+	picker := m.spin.ID()
 	provider := m.provider
 	pc := m.pc
+	newKey := m.newKey
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
-		models, err := config.ListProviderModels(ctx, provider, pc)
+		models, err := listModels(ctx, provider, pc, newKey)
 		if err != nil {
-			return editorModelsMsg{providerName: provider, err: fmt.Errorf("listing models: %w", err)}
+			return editorModelsMsg{picker: picker, err: fmt.Errorf("listing models: %w", err)}
 		}
-		return editorModelsMsg{providerName: provider, models: models}
+		return editorModelsMsg{picker: picker, models: models}
 	}
 }

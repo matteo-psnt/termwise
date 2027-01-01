@@ -76,6 +76,9 @@ type wizardModel struct {
 
 	// final result — set when saved
 	Result *config.FileConfig
+	// newKeys holds the key typed for Result's provider, if any, for the
+	// caller to store.
+	newKeys map[string]string
 	// SignIn is set when the user chose Sign in with ChatGPT, which runs
 	// after the TUI closes.
 	SignIn bool
@@ -219,6 +222,10 @@ func (m wizardModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (m wizardModel) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+	if msg.String() == "ctrl+c" {
+		m.done = true
+		return m, tea.Quit
+	}
 	switch m.step {
 	case wizPickProvider:
 		return m.handlePickProviderKey(msg)
@@ -241,7 +248,7 @@ func (m wizardModel) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 func (m wizardModel) handlePickProviderKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	rows := m.wizardRows()
 	switch numberKey(msg.String(), &m.cursor, len(rows), 0, len(rows)) {
-	case "q", "ctrl+c":
+	case "q":
 		m.done = true
 		return m, tea.Quit
 	case "esc":
@@ -287,9 +294,6 @@ func (m wizardModel) handlePickProviderKey(msg tea.KeyPressMsg) (tea.Model, tea.
 
 func (m wizardModel) handleEnterValueKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	switch msg.String() {
-	case "ctrl+c":
-		m.done = true
-		return m, tea.Quit
 	case "esc":
 		m.input.Blur()
 		m.cursor = 0
@@ -319,7 +323,7 @@ func (m wizardModel) handlePickModelKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd
 	n := len(m.apiModels)
 	from, to := look.Window(m.cursor, n, listRows)
 	switch numberKey(msg.String(), &m.cursor, n, from, to) {
-	case "q", "ctrl+c":
+	case "q":
 		m.done = true
 		return m, tea.Quit
 	case "b", "esc":
@@ -355,7 +359,7 @@ func (m wizardModel) handlePickThemeKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd
 	n := len(all)
 	from, to := look.Window(m.cursor, n, listRows)
 	switch numberKey(msg.String(), &m.cursor, n, from, to) {
-	case "q", "ctrl+c":
+	case "q":
 		m.done = true
 		return m, tea.Quit
 	case "esc":
@@ -380,7 +384,7 @@ func (m wizardModel) handlePickThemeKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd
 
 func (m wizardModel) handleErrKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	switch msg.String() {
-	case "q", "ctrl+c":
+	case "q":
 		m.done = true
 		return m, tea.Quit
 	case "b", "esc":
@@ -430,13 +434,13 @@ func (m wizardModel) providerConfig() config.ProviderConfig {
 // fetchModelsCmd checks the value entered by listing the provider's models.
 func (m wizardModel) fetchModelsCmd() tea.Cmd {
 	provider := m.provider
-	inputVal := m.input.Value()
+	newKey := typedKey(m.authMethod, m.input.Value())
 	pc := m.providerConfig()
 
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
-		models, err := checkAuth(ctx, provider, pc, inputVal)
+		models, err := checkAuth(ctx, provider, pc, newKey)
 		return wizModelsMsg{models: models, err: err}
 	}
 }
@@ -451,6 +455,7 @@ func (m *wizardModel) saveConfig() {
 		cfg.Settings.Theme = m.themeName
 	}
 	m.Result = &cfg
+	m.newKeys = map[string]string{m.provider: typedKey(m.authMethod, m.input.Value())}
 }
 
 // ---------------------------------------------------------------------------
@@ -458,10 +463,10 @@ func (m *wizardModel) saveConfig() {
 // ---------------------------------------------------------------------------
 
 func (m wizardModel) View() tea.View {
-	return page(m.renderInner(), m.width)
+	return page(m.renderInner, m.width)
 }
 
-func (m wizardModel) renderInner() string {
+func (m wizardModel) renderInner(w int) string {
 	s := m.styles.look
 	var p look.Panel
 	switch m.step {
@@ -489,7 +494,7 @@ func (m wizardModel) renderInner() string {
 		if m.authMethod == "keychain" && envVarDetected(m.provider) {
 			p.Body = []string{s.State(look.OK, "Found "+config.DefaultEnvVar(m.provider), ""), ""}
 		}
-		p.Body = append(p.Body, s.Field(m.enterLabel, m.input.View(), true, look.Inner(panelWidth))...)
+		p.Body = append(p.Body, s.Field(m.enterLabel, m.input.View(), true, look.Inner(w))...)
 		p.Hints = []string{"enter", "check and save"}
 		if m.usesDetectedEnv() {
 			p.Hints = []string{"enter", "use " + config.DefaultEnvVar(m.provider)}
@@ -525,8 +530,8 @@ func (m wizardModel) renderInner() string {
 
 	case wizErr:
 		p.Title, p.Danger = "Couldn't connect", true
-		p.Body = []string{ansi.Wrap(m.errMsg, look.Inner(panelWidth), "")}
+		p.Body = []string{ansi.Wrap(m.errMsg, look.Inner(w), "")}
 		p.Hints = []string{"esc", "go back"}
 	}
-	return s.Panel(p, panelWidth)
+	return s.Panel(p, w)
 }

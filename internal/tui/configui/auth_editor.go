@@ -44,6 +44,7 @@ type authEditorModel struct {
 
 	// result
 	result    config.ProviderConfig
+	newKey    string // the accepted API key, for the editor to store
 	done      bool
 	cancelled bool
 }
@@ -112,6 +113,7 @@ func (m authEditorModel) Update(msg tea.Msg) (authEditorModel, tea.Cmd) {
 			return m, textinput.Blink
 		}
 		m.result = m.buildResult()
+		m.newKey = typedKey(m.method, m.input.Value())
 		m.done = true
 		return m, nil
 
@@ -222,46 +224,46 @@ func (m authEditorModel) buildResult() config.ProviderConfig {
 
 func (m authEditorModel) verifyCmd() tea.Cmd {
 	provider := m.provider
-	inputVal := m.input.Value()
+	newKey := typedKey(m.method, m.input.Value())
 	pc := m.buildResult()
 
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		_, err := checkAuth(ctx, provider, pc, inputVal)
+		_, err := checkAuth(ctx, provider, pc, newKey)
 		return editorAuthMsg{providerName: provider, ok: err == nil, err: err}
 	}
 }
 
-func (m authEditorModel) View() string {
+func (m authEditorModel) View(w int) string {
 	switch m.step {
 	case authStepPickMethod:
-		return m.viewPickMethod()
+		return m.viewPickMethod(w)
 	case authStepEnterValue:
-		return m.viewEnterValue()
+		return m.viewEnterValue(w)
 	case authStepVerify:
-		return m.viewVerify()
+		return m.viewVerify(w)
 	}
 	return ""
 }
 
-func (m authEditorModel) viewPickMethod() string {
+func (m authEditorModel) viewPickMethod(w int) string {
 	s := m.styles.look
 	cur := cmp.Or(m.existing.Auth, "env")
 	items := authMethodItems(m.provider, cur, false)
-	return s.Panel(look.Panel{Title: "Auth", Sub: providerDisplay(m.provider), Body: s.List(items, m.methodCursor, 0, len(items))}, panelWidth)
+	return s.Panel(look.Panel{Title: "Auth", Sub: providerDisplay(m.provider), Body: s.List(items, m.methodCursor, 0, len(items))}, w)
 }
 
-func (m authEditorModel) viewEnterValue() string {
+func (m authEditorModel) viewEnterValue(w int) string {
 	s := m.styles.look
-	body := s.Field(m.label, m.input.View(), true, look.Inner(panelWidth))
+	body := s.Field(m.label, m.input.View(), true, look.Inner(w))
 	if m.inputErr != "" {
-		body = append(body, "", s.State(look.Failed, ansi.Wrap(m.inputErr, look.Inner(panelWidth)-2, ""), ""))
+		body = append(body, "", s.State(look.Failed, ansi.Wrap(m.inputErr, look.Inner(w)-2, ""), ""))
 	}
-	return s.Panel(look.Panel{Title: "Auth", Sub: m.hint, Body: body, Hints: []string{"enter", "check and save"}}, panelWidth)
+	return s.Panel(look.Panel{Title: "Auth", Sub: m.hint, Body: body, Hints: []string{"enter", "check and save"}}, w)
 }
 
-func (m authEditorModel) viewVerify() string {
+func (m authEditorModel) viewVerify(w int) string {
 	s := m.styles.look
-	return s.Panel(look.Panel{Title: "Auth", Body: []string{s.State(look.Busy, "Checking with "+providerDisplay(m.provider)+"…", m.spin.View())}}, panelWidth)
+	return s.Panel(look.Panel{Title: "Auth", Body: []string{s.State(look.Busy, "Checking with "+providerDisplay(m.provider)+"…", m.spin.View())}}, w)
 }

@@ -44,7 +44,7 @@ func runWizard(cfgPath string, hasDarkBg bool) error {
 		// User quit without completing.
 		return nil
 	}
-	if err := config.SaveConfig(cfgPath, *wm.Result); err != nil {
+	if err := save(cfgPath, *wm.Result, wm.newKeys); err != nil {
 		return fmt.Errorf("saving config: %w", err)
 	}
 	return nil

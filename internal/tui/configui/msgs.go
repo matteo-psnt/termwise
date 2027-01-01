@@ -10,15 +10,16 @@ type wizModelsMsg struct {
 
 // editorModelsMsg is returned when a background model fetch completes in the editor.
 type editorModelsMsg struct {
-	providerName string
-	models       []provider.Model
-	err          error
+	picker int // spinner ID of the picker that asked
+	models []provider.Model
+	err    error
 }
 
 // editorConnMsg is returned when the background connectivity check completes.
 type editorConnMsg struct {
-	ok  bool
-	err error
+	check int // the editor's connCheck when it started
+	ok    bool
+	err   error
 }
 
 // editorAuthMsg is returned when background auth verification completes in the editor.

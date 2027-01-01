@@ -74,7 +74,8 @@ func openConfigValuePicker(m Model, def config.SettingDef) Model {
 // handleConfigCaptureKey reads a single keypress as the new keybinding value.
 // Esc cancels (no change). Any other key with a canonical zsh translation is
 // captured, applied in memory, and persisted. Keys with no translation (e.g.
-// raw modifier-only events) are ignored so the user can try again.
+// raw modifier-only events) are ignored, and ones the shell needs are refused,
+// so the user can try again.
 func handleConfigCaptureKey(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	if msg.Code == tea.KeyEscape {
 		m = backToChooser(m)
@@ -83,6 +84,10 @@ func handleConfigCaptureKey(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	}
 	zsh, ok := keybinding.KeyMsgToZsh(msg.Key())
 	if !ok {
+		return m, nil
+	}
+	if m.configEditor.refused = keybinding.Reserved(zsh); m.configEditor.refused != "" {
+		m.refreshViewport()
 		return m, nil
 	}
 	def := m.configEditor.setting
@@ -133,6 +138,7 @@ func backToChooser(m Model) Model {
 	m.configEditor.valuePicker = nil
 	m.configEditor.setting = config.SettingDef{}
 	m.configEditor.original = ""
+	m.configEditor.refused = ""
 	return m
 }
 
@@ -165,11 +171,12 @@ func (configEditorMode) renderInputRow(m Model, _ int) string {
 
 // renderCaptureView asks for the key to bind.
 func renderCaptureView(m Model) string {
-	def := m.configEditor.setting
-	return m.renderer.look.Panel(look.Panel{
-		Title: def.Label,
-		Body:  []string{m.renderer.look.Accent.Render("Press a key…")},
-	}, m.renderer.width)
+	s := m.renderer.look
+	body := []string{s.Accent.Render("Press a key…")}
+	if m.configEditor.refused != "" {
+		body = append(body, "", s.State(look.Failed, m.configEditor.refused, ""))
+	}
+	return s.Panel(look.Panel{Title: m.configEditor.setting.Label, Body: body}, m.renderer.width)
 }
 
 // helpBindings reuses idle bindings; the editor's own controls are inline.

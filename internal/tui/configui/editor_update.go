@@ -1,6 +1,8 @@
 package configui
 
 import (
+	"maps"
+
 	"charm.land/bubbles/v2/spinner"
 	tea "charm.land/bubbletea/v2"
 
@@ -13,9 +15,36 @@ import (
 // ---------------------------------------------------------------------------
 
 func (m editorModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
-	// ctrl+c always quits without saving — intercepted before any sub-model sees it.
-	if key, ok := msg.(tea.KeyPressMsg); ok && key.String() == "ctrl+c" {
-		return m, tea.Quit
+	// Handled before any sub-model sees them: ctrl+c, which always quits
+	// without saving, and what is meant for the editor itself.
+	switch msg := msg.(type) {
+	case tea.KeyPressMsg:
+		if msg.String() == "ctrl+c" {
+			return m, tea.Quit
+		}
+
+	case tea.WindowSizeMsg:
+		m.width = msg.Width
+		m.height = msg.Height
+		return m, nil
+
+	case spinner.TickMsg:
+		if msg.ID == m.spin.ID() {
+			var cmd tea.Cmd
+			m.spin, cmd = m.spin.Update(msg)
+			return m, cmd
+		}
+
+	case editorConnMsg:
+		if msg.check != m.connCheck {
+			return m, nil
+		}
+		m.connChecked = true
+		m.connOK = msg.ok
+		if msg.err != nil {
+			m.connErr = msg.err.Error()
+		}
+		return m, nil
 	}
 
 	// Delegate to the active sub-model.
@@ -34,30 +63,9 @@ func (m editorModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.updateAddWizard(msg)
 	}
 
-	// Normal state message handling.
-	switch msg := msg.(type) {
-	case tea.WindowSizeMsg:
-		m.width = msg.Width
-		m.height = msg.Height
-		return m, nil
-
-	case spinner.TickMsg:
-		var cmd tea.Cmd
-		m.spin, cmd = m.spin.Update(msg)
-		return m, cmd
-
-	case editorConnMsg:
-		m.connChecked = true
-		m.connOK = msg.ok
-		if msg.err != nil {
-			m.connErr = msg.err.Error()
-		}
-		return m, nil
-
-	case tea.KeyPressMsg:
-		return m.handleNormalKey(msg)
+	if key, ok := msg.(tea.KeyPressMsg); ok {
+		return m.handleNormalKey(key)
 	}
-
 	return m, nil
 }
 
@@ -89,6 +97,7 @@ func (m editorModel) updateAuthEditor(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.authEditor = nil
 		if !ae.cancelled {
 			config.SetProvider(&m.cfg, ae.provider, ae.result)
+			m.newKeys[ae.provider] = ae.newKey
 			m.resetConnectivity()
 			return m, tea.Batch(m.spin.Tick, m.checkConnectivityCmd())
 		}
@@ -166,6 +175,7 @@ func (m editorModel) updateAddWizard(msg tea.Msg) (tea.Model, tea.Cmd) {
 		for name, pc := range newWiz.Result.Providers {
 			config.SetProvider(&m.cfg, name, pc)
 		}
+		maps.Copy(m.newKeys, newWiz.newKeys)
 		m.addWizard = nil
 		m.buildRows()
 		m.resetConnectivity()
@@ -202,6 +212,7 @@ func (m editorModel) handleNormalKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 // editor opened. The editor stays open; nothing is written to disk.
 func (m editorModel) revertToSnapshot() (tea.Model, tea.Cmd) {
 	m.cfg = m.initial.Clone()
+	m.newKeys = map[string]string{}
 	m.styles = newStylesForTheme(m.hasDarkBg, m.cfg.Settings.Theme)
 	m.buildRows()
 	m.resetConnectivity()
@@ -223,7 +234,7 @@ func (m editorModel) activateRow() (tea.Model, tea.Cmd) {
 
 	case rowProvModel:
 		pc := m.cfg.Providers[row.provider]
-		mp := newModelPicker(row.provider, pc, pc.Model, m.styles)
+		mp := newModelPicker(row.provider, pc, m.newKeys[row.provider], m.styles)
 		m.modelPicker = &mp
 		return m, m.modelPicker.Init()
 
@@ -259,7 +270,7 @@ func (m editorModel) activateRow() (tea.Model, tea.Cmd) {
 }
 
 func (m editorModel) saveAndQuit() (tea.Model, tea.Cmd) {
-	if err := config.SaveConfig(m.cfgPath, m.cfg); err != nil {
+	if err := save(m.cfgPath, m.cfg, m.newKeys); err != nil {
 		m.err = err
 	}
 	return m, tea.Quit

@@ -14,32 +14,32 @@ import (
 )
 
 func (m editorModel) View() tea.View {
-	return page(m.renderInner(), m.width)
+	return page(m.renderInner, m.width)
 }
 
-func (m editorModel) renderInner() string {
+func (m editorModel) renderInner(w int) string {
 	switch {
 	case m.modelPicker != nil:
-		return m.modelPicker.View()
+		return m.modelPicker.View(w)
 	case m.authEditor != nil:
-		return m.authEditor.View()
+		return m.authEditor.View(w)
 	case m.keybinding != nil:
-		return m.keybinding.View()
+		return m.keybinding.View(w)
 	case m.themePicker != nil:
-		return m.themePicker.View()
+		return m.themePicker.View(w)
 	case m.enumPicker != nil:
-		return m.enumPicker.View()
+		return m.enumPicker.View(w)
 	case m.addWizard != nil:
-		return m.addWizard.renderInner()
+		return m.addWizard.renderInner(w)
 	default:
-		return m.renderNormal()
+		return m.renderNormal(w)
 	}
 }
 
 // labelWidth lines up the values of a provider's rows and of the settings.
 const labelWidth = 16
 
-func (m editorModel) renderNormal() string {
+func (m editorModel) renderNormal(w int) string {
 	s := m.styles.look
 	var lines []string
 	for i, row := range m.rows {
@@ -89,7 +89,7 @@ func (m editorModel) renderNormal() string {
 	if m.cursor < len(m.rows) {
 		row := m.rows[m.cursor]
 		if row.desc != "" {
-			p.Body = append(append(p.Body, ""), s.Prose(row.desc, panelWidth)...)
+			p.Body = append(append(p.Body, ""), s.Prose(row.desc, w)...)
 		}
 		p.Hints = []string{"enter", row.hint, "esc", "undo changes", "q", "save and quit"}
 		if row.kind == rowProvHeader && row.provider == m.cfg.SelectedProvider {
@@ -97,7 +97,7 @@ func (m editorModel) renderNormal() string {
 		}
 	}
 	p.Title = "termwise config"
-	return s.Panel(p, panelWidth)
+	return s.Panel(p, w)
 }
 
 func pad(s string, w int) string {
