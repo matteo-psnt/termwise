@@ -2,6 +2,7 @@ package agentui
 
 import (
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -30,14 +31,20 @@ func update(t *testing.T, m Model, msgs ...tea.Msg) Model {
 	return m
 }
 
+// settled skips the moment a prompt that just opened ignores keys.
+func settled(m Model) Model {
+	m.typeahead.holdUntil = time.Time{}
+	return m
+}
+
 func askScreen(t *testing.T) Model {
 	m := applyAll(newScreen(t, stateThinking), agent.Ask{ID: "1", Question: "which?", Options: []string{"a", "b"}})
-	return update(t, m, downKey, downKey)
+	return update(t, settled(m), downKey, downKey)
 }
 
 func whyNotScreen(t *testing.T) Model {
 	m := applyAll(newScreen(t, stateThinking), agent.Done{Proposal: "kill 4121"})
-	return update(t, m, key('d', "d"))
+	return update(t, settled(m), key('d', "d"))
 }
 
 func modelPickerScreen(t *testing.T) Model {
@@ -98,7 +105,7 @@ func TestQuestionMarkOpensHelpOutsideTextFields(t *testing.T) {
 		"approval":                   newScreen(t, stateApproval),
 		"ask, on an option":          ask,
 	} {
-		if m = update(t, m, key('?', "?")); !m.showHelp {
+		if m = update(t, settled(m), key('?', "?")); !m.showHelp {
 			t.Errorf("%s: ? did not open help", name)
 		}
 	}

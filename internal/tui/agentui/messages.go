@@ -139,7 +139,7 @@ func (m *Model) applyEvent(ev agent.Event) tea.Cmd {
 			m.state = stateJudging
 			return tea.Batch(m.spin.Tick, m.wrapActiveGeneration(m.judgeCmd(ev.Command)))
 		}
-		m.state = stateApproval
+		m.openPrompt(stateApproval)
 	case agent.Ask:
 		p := newPicker(ev.Question, ev.Options, ev.MultiSelect)
 		m.pending = pendingToolState{answer: ev.Reply, picker: &p}
@@ -147,7 +147,7 @@ func (m *Model) applyEvent(ev agent.Event) tea.Cmd {
 			m.appendThreadEntries(AssistantEntry{Content: ev.Question})
 		}
 		m.streamIdx = -1
-		m.state = stateAskPicker
+		m.openPrompt(stateAskPicker)
 	case agent.Usage:
 		m.contextTokens = ev.ContextTokens
 	case agent.Done:
@@ -209,7 +209,7 @@ func (m *Model) finishTurn(done agent.Done) tea.Cmd {
 		m.setShellCommand(done.Proposal)
 		m.appendThreadEntries(CommandEntry{Content: done.Proposal})
 		m.proposal = proposalState{}
-		m.state = stateCommandProposal
+		m.openPrompt(stateCommandProposal)
 		return m.sendQueued()
 	}
 	m.logExchange(history.ExchangeKindText, done.Text, done.Turns, done.Tools)
@@ -241,7 +241,7 @@ func (m Model) handleJudgmentMsg(msg judgmentMsg) (tea.Model, tea.Cmd) {
 	if msg.safe {
 		return m.approvePendingBash()
 	}
-	m.state = stateApproval
+	m.openPrompt(stateApproval)
 	return m, nil
 }
 

@@ -26,15 +26,6 @@ func newSettingsModel(t *testing.T) Model {
 	return m
 }
 
-func send(t *testing.T, m Model, msgs ...tea.Msg) Model {
-	t.Helper()
-	for _, msg := range msgs {
-		next, _ := m.Update(msg)
-		m = next.(Model)
-	}
-	return m
-}
-
 func slash(t *testing.T, m Model, line string) Model {
 	t.Helper()
 	next, _ := m.dispatchSlashCommand(line)
@@ -60,13 +51,13 @@ func lastError(m Model) string {
 func TestFailedModelSwitchKeepsShowingTheModelInUse(t *testing.T) {
 	m := newSettingsModel(t)
 	m = slash(t, m, "/model")
-	m = send(t, m, keyDown)
+	m = update(t, m, keyDown)
 	if m.modelID == "claude-haiku-5-5" {
 		t.Fatal("moving the cursor should preview another model")
 	}
 	t.Setenv("ANTHROPIC_API_KEY", "")
 	t.Setenv("OPENAI_API_KEY", "")
-	m = send(t, m, keyEnter)
+	m = update(t, m, keyEnter)
 	if lastError(m) == "" {
 		t.Fatal("switching without a key should fail")
 	}
@@ -79,11 +70,11 @@ func TestCancelledModelPickerRestoresAModelTheCatalogDoesNotKnow(t *testing.T) {
 	m := newSettingsModel(t)
 	m.modelID = "my-own-model"
 	// The cursor starts on the first row: step off it and back.
-	m = send(t, slash(t, m, "/model"), keyDown, tea.KeyPressMsg{Code: tea.KeyUp})
+	m = update(t, slash(t, m, "/model"), keyDown, tea.KeyPressMsg{Code: tea.KeyUp})
 	if m.modelID == "my-own-model" {
 		t.Fatal("moving the cursor should preview another model")
 	}
-	m = send(t, m, keyEsc)
+	m = update(t, m, keyEsc)
 	if m.modelID != "my-own-model" {
 		t.Errorf("model after Esc = %s", m.modelID)
 	}
@@ -92,7 +83,7 @@ func TestCancelledModelPickerRestoresAModelTheCatalogDoesNotKnow(t *testing.T) {
 func TestEffortOffersEveryLevelTheModelTakes(t *testing.T) {
 	m := newSettingsModel(t)
 	m.effort = "xhigh"
-	if got := send(t, slash(t, m, "/effort"), keyRight, keyEsc); got.effort != "xhigh" {
+	if got := update(t, slash(t, m, "/effort"), keyRight, keyEsc); got.effort != "xhigh" {
 		t.Errorf("effort after Esc = %q, want xhigh kept", got.effort)
 	}
 	m = slash(t, m, "/effort max")
@@ -145,7 +136,7 @@ func TestKeyCaptureTakesTheCurrentKeyAndQuestionMark(t *testing.T) {
 		m = m.openConfigEditor()
 		def, _ := config.FindSetting("keybinding")
 		m = openConfigValuePicker(m, def)
-		m = send(t, m, key)
+		m = update(t, m, key)
 		if m.quitting || m.showHelp {
 			t.Errorf("%s while capturing: quitting=%v help=%v", key, m.quitting, m.showHelp)
 		}
@@ -158,7 +149,7 @@ func TestFrameHeightMatchesWhatIsDrawn(t *testing.T) {
 		"search with lines": func(m Model) Model { m.state = stateHistSearch; m.input.SetValue("a\nb\nc"); return m },
 	} {
 		t.Run(name, func(t *testing.T) {
-			m := send(t, change(newSettingsModel(t)), nil)
+			m := update(t, change(newSettingsModel(t)), nil)
 			if drawn := strings.Count(m.renderedView(), "\n") + 1; drawn != m.totalViewHeight() {
 				t.Errorf("drew %d rows, counted %d", drawn, m.totalViewHeight())
 			}
@@ -179,11 +170,11 @@ func TestKeyTheShellNeedsIsRefused(t *testing.T) {
 	m = m.openConfigEditor()
 	def, _ := config.FindSetting("keybinding")
 	m = openConfigValuePicker(m, def)
-	m = send(t, m, tea.KeyPressMsg{Code: 'd', Mod: tea.ModCtrl})
+	m = update(t, m, tea.KeyPressMsg{Code: 'd', Mod: tea.ModCtrl})
 	if !m.capturingKey() || m.configEditor.refused != "Ctrl+D closes the shell" {
 		t.Fatalf("Ctrl+D should be refused: capturing=%v reason=%q", m.capturingKey(), m.configEditor.refused)
 	}
-	m = send(t, m, tea.KeyPressMsg{Code: 'g', Mod: tea.ModCtrl})
+	m = update(t, m, tea.KeyPressMsg{Code: 'g', Mod: tea.ModCtrl})
 	cfg, _, err := config.LoadConfig(m.cfgPath)
 	if err != nil || def.Resolve(cfg) != "^G" {
 		t.Errorf("saved %q, err %v, want ^G", def.Resolve(cfg), err)

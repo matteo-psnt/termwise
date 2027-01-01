@@ -24,6 +24,7 @@ func (thinkingMode) handleKey(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cmd)
 	if newM, cmd, ok := thinkingKeys.handle(m, msg); ok {
 		return newM, cmd
 	}
+	m.typeahead.lastKey = time.Now()
 	var cmd tea.Cmd
 	m.input, cmd = m.input.Update(msg)
 	return m, cmd
