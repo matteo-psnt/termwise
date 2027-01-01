@@ -39,7 +39,7 @@ func (m Model) acceptCommandEdit() (tea.Model, tea.Cmd) {
 
 // cancelCommandEdit discards the edit and returns to the proposal screen.
 func (m Model) cancelCommandEdit() (tea.Model, tea.Cmd) {
-	m.input.SetValue("")
+	m.input.SetValue(m.proposal.draft)
 	m.state = stateCommandProposal
 	return m, nil
 }

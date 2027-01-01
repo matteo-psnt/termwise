@@ -58,6 +58,7 @@ type Model struct {
 
 	state        tuiState
 	pending      pendingToolState
+	typeahead    typeahead
 	proposal     proposalState
 	histSearch   histSearchState
 	slashPicker  *slashPicker
@@ -359,6 +360,10 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 
+	if cmd, held := m.holdKey(msg); held {
+		return m, cmd
+	}
+
 	if msg.String() == "?" && !m.typing() {
 		m.showHelp = true
 		return m, nil
@@ -573,6 +578,7 @@ func (m Model) dismissCommandProposal() (tea.Model, tea.Cmd) {
 
 // editCommandProposal loads the proposed command into the input for editing.
 func (m Model) editCommandProposal() (tea.Model, tea.Cmd) {
+	m.proposal.draft = m.input.Value()
 	m.input.SetValue(m.shellCommand)
 	m.input.CursorEnd()
 	m.state = stateCommandProposalEdit

@@ -16,6 +16,7 @@ type commandProposalMode struct{}
 
 // proposalState is the proposal screen's cursor and its "Why not?" step.
 type proposalState struct {
+	draft   string // the message being typed, set aside while editing the command
 	at      int
 	telling bool
 	reason  string
