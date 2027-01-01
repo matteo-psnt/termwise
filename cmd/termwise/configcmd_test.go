@@ -5,10 +5,12 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/matteo-psnt/termwise/internal/testenv"
 )
 
 func TestConfigWithBrokenFileAndNoTTYDoesNotOpenEditor(t *testing.T) {
-	cfgPath := isolateConfigEnv(t)
+	cfgPath := testenv.Isolate(t)
 	writeTestConfig(t, cfgPath, "selected_provider = \n")
 
 	marker := filepath.Join(t.TempDir(), "editor-ran")

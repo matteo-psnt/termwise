@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/matteo-psnt/termwise/internal/testenv"
 )
 
 func TestStartupFile(t *testing.T) {
@@ -24,7 +26,7 @@ func TestStartupFile(t *testing.T) {
 		{name: "bash on macOS with two", shell: "bash", goos: "darwin", existing: []string{".profile", ".bash_login"}, want: ".bash_login"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			isolateConfigEnv(t)
+			testenv.Isolate(t)
 			home := os.Getenv("HOME")
 			for key, dir := range tt.env {
 				t.Setenv(key, filepath.Join(home, dir))
@@ -99,7 +101,7 @@ func TestAddSetupLineFollowsSymlinkAndKeepsMode(t *testing.T) {
 
 // With no shell named, $SHELL decides; the directory and file may not exist.
 func TestInstallInitUsesLoginShell(t *testing.T) {
-	isolateConfigEnv(t)
+	testenv.Isolate(t)
 	t.Setenv("SHELL", "/opt/homebrew/bin/fish")
 	path := filepath.Join(os.Getenv("HOME"), ".config", "fish", "config.fish")
 	for _, want := range []string{"Added the setup line to " + path + "\n", "Already set up in " + path + "\n"} {

@@ -3,7 +3,6 @@ package agentui
 import (
 	"context"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -156,15 +155,11 @@ func OpenShellWidget(
 }
 
 func readProgramStdin() (string, bool, error) {
-	stdinPiped := !tty.IsTerminal(os.Stdin)
-	if stdinPiped {
-		data, err := io.ReadAll(os.Stdin)
-		if err != nil {
-			return "", false, fmt.Errorf("reading stdin: %w", err)
-		}
-		return strings.TrimRight(string(data), "\n"), true, nil
+	stdin, piped, err := tty.ReadPiped(os.Stdin)
+	if err != nil {
+		return "", false, fmt.Errorf("reading stdin: %w", err)
 	}
-	return "", false, nil
+	return stdin, piped, nil
 }
 
 // sessionToResume returns the session to continue, or nil to start fresh.

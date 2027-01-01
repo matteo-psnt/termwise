@@ -1,7 +1,6 @@
 package main
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -9,26 +8,15 @@ import (
 	"strings"
 	"testing"
 
-	"charm.land/fantasy"
 	"github.com/spf13/cobra"
 
 	"github.com/matteo-psnt/termwise/internal/config"
 	"github.com/matteo-psnt/termwise/internal/provider"
+	"github.com/matteo-psnt/termwise/internal/testenv"
 )
 
-// fakeModels is what the "fake" provider lists; tests set it.
-var fakeModels func() ([]provider.Model, error)
-
-func init() {
-	provider.Register(provider.Info{
-		Name: "fake", DisplayName: "Fake", DefaultEnvVar: "FAKE_API_KEY",
-		NewModel:   func(provider.Config) (fantasy.LanguageModel, error) { return nil, errors.New("no model") },
-		ListModels: func(context.Context, provider.Config) ([]provider.Model, error) { return fakeModels() },
-	})
-}
-
-func serves(ids ...string) func() ([]provider.Model, error) {
-	return func() ([]provider.Model, error) {
+func serves(ids ...string) func(provider.Config) ([]provider.Model, error) {
+	return func(provider.Config) ([]provider.Model, error) {
 		var out []provider.Model
 		for _, id := range ids {
 			out = append(out, provider.Model{ID: id})
@@ -71,9 +59,9 @@ func runCmd(t *testing.T, cmd *cobra.Command, args ...string) (stdout, stderr st
 // With only an API key in the environment tw runs, so the config commands
 // have to describe and change that setup too.
 func TestConfigCommandsWithOnlyAnEnvironmentKey(t *testing.T) {
-	path := isolateConfigEnv(t)
+	path := testenv.Isolate(t)
 	t.Setenv("FAKE_API_KEY", "only-env")
-	fakeModels = serves("m1", "m2")
+	testenv.FakeModels = serves("m1", "m2")
 
 	var ok bool
 	out, _ := output(t, func() { ok = runDoctor(path) })
@@ -108,7 +96,7 @@ func TestConfigCommandsWithOnlyAnEnvironmentKey(t *testing.T) {
 }
 
 func TestConfigShowFailsWithNothingConfigured(t *testing.T) {
-	isolateConfigEnv(t)
+	testenv.Isolate(t)
 	if out, _, err := runCmd(t, configShowCmd); err == nil {
 		t.Errorf("show printed %q and succeeded", out)
 	}
@@ -116,20 +104,20 @@ func TestConfigShowFailsWithNothingConfigured(t *testing.T) {
 
 // A list fetched earlier says nothing about whether the key works now.
 func TestChecksAskTheProviderEveryTime(t *testing.T) {
-	path := isolateConfigEnv(t)
+	path := testenv.Isolate(t)
 	t.Setenv("FAKE_API_KEY", "every-time")
 	writeTestConfig(t, path, "selected_provider = \"fake\"\n[providers.fake]\nmodel = \"m\"\n")
-	fakeModels = serves("m")
+	testenv.FakeModels = serves("m")
 	if _, _, err := runCmd(t, configModelListCmd); err != nil { // fills the cache
 		t.Fatal(err)
 	}
 
-	fakeModels = serves("m", "just-released")
+	testenv.FakeModels = serves("m", "just-released")
 	if _, _, err := runCmd(t, configModelSetCmd, "just-released"); err != nil {
 		t.Errorf("model set: %v", err)
 	}
 
-	fakeModels = func() ([]provider.Model, error) { return nil, errors.New("key revoked") }
+	testenv.FakeModels = func(provider.Config) ([]provider.Model, error) { return nil, errors.New("key revoked") }
 	if _, _, err := runCmd(t, configTestCmd); err == nil {
 		t.Error("config test passed with a revoked key")
 	}
@@ -141,10 +129,10 @@ func TestChecksAskTheProviderEveryTime(t *testing.T) {
 }
 
 func TestChecksSayWhenTheConfiguredKeyFailed(t *testing.T) {
-	path := isolateConfigEnv(t)
+	path := testenv.Isolate(t)
 	t.Setenv("FAKE_API_KEY", "fallback")
 	writeTestConfig(t, path, "selected_provider = \"fake\"\n[providers.fake]\nauth = \"cmd\"\napi_key_cmd = \"echo vault locked >&2; exit 1\"\nmodel = \"m\"\n")
-	fakeModels = serves("m")
+	testenv.FakeModels = serves("m")
 
 	out, _ := output(t, func() { runDoctor(path) })
 	_, errOut, err := runCmd(t, configTestCmd)

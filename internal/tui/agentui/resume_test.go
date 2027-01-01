@@ -11,6 +11,7 @@ import (
 
 	"github.com/matteo-psnt/termwise/internal/history"
 	_ "github.com/matteo-psnt/termwise/internal/provider/builtin"
+	"github.com/matteo-psnt/termwise/internal/testenv"
 )
 
 func writeResumeConfig(t *testing.T) string {
@@ -20,7 +21,7 @@ func writeResumeConfig(t *testing.T) string {
 	if err := os.WriteFile(path, []byte(cfg), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("HOME", t.TempDir()) // the model catalog's cache lives there
+	testenv.Isolate(t) // the model catalog's cache lives in HOME
 	t.Setenv("ANTHROPIC_API_KEY", "test-key")
 	t.Setenv("OPENAI_API_KEY", "test-key")
 	return path

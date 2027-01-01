@@ -8,13 +8,15 @@ import (
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
+
+	"github.com/matteo-psnt/termwise/internal/testenv"
 )
 
 // Plain English after `tw` has to reach the agent word for word, while our own
 // flags and commands keep working. Every case also runs the way the shell
 // wrapper calls it, with --session-id in front.
 func TestCommandLineParsing(t *testing.T) {
-	isolateConfigEnv(t)
+	testenv.Isolate(t)
 
 	type call struct {
 		name   string

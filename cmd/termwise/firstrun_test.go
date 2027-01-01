@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/matteo-psnt/termwise/internal/cliname"
+	"github.com/matteo-psnt/termwise/internal/testenv"
 )
 
 func TestOfferInstall(t *testing.T) {
@@ -27,7 +28,7 @@ func TestOfferInstall(t *testing.T) {
 		{name: "unknown shell", answer: "\n", shell: "/bin/tcsh"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			isolateConfigEnv(t)
+			testenv.Isolate(t)
 			t.Setenv("SHELL", tt.shell)
 			t.Setenv(cliname.EnvVar, "")
 			if tt.loaded {
