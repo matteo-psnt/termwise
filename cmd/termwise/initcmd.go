@@ -23,10 +23,18 @@ Add to ~/.zshrc:
 
   Add to ~/.config/fish/config.fish:
   termwise init fish | source`,
-	Args:          cobra.ExactArgs(1),
+	Args:          cobra.ArbitraryArgs,
 	SilenceUsage:  true,
 	SilenceErrors: true,
-	RunE: func(_ *cobra.Command, args []string) error {
+	RunE: func(cmd *cobra.Command, args []string) error {
+		if len(args) == 0 {
+			return cobra.ExactArgs(1)(cmd, args)
+		}
+		if len(args) > 1 {
+			// A prompt, such as `tw init a git repo`. One word stays a shell
+			// name: a typo in an rc file must fail, not open the TUI.
+			return cmd.Root().RunE(cmd, append([]string{"init"}, args...))
+		}
 		kb := readKeybinding()
 		switch args[0] {
 		case "zsh":
@@ -61,28 +69,12 @@ func readKeybinding() string {
 func zshSetup(binding string) string {
 	return fmt.Sprintf(`# termwise shell integration
 export TERMWISE_INVOKED_AS=tw
-tw() {
-    if [[ $# -gt 0 ]]; then
-        case "$1" in
-            ask)
-                command termwise "$@"
-                return
-                ;;
-            explain)
-                shift
-                command termwise explain --session-id "$$" "$@"
-                return
-                ;;
-            config|init|help|--help|-h)
-                command termwise "$@"
-                return
-                ;;
-        esac
-        command termwise --session-id "$$" "$@"
-    else
-        command termwise --session-id "$$"
-    fi
+# The function keyword, because tw() would expand the alias when this is sourced
+# again. noglob lets a prompt contain ? and *.
+function tw {
+    command termwise --session-id "$$" "$@"
 }
+alias tw='noglob tw'
 
 _termwise_widget() {
     local _tw_result _tw_status
@@ -114,22 +106,7 @@ func bashSetup(binding string) string {
 	return fmt.Sprintf(`# termwise shell integration
 export TERMWISE_INVOKED_AS=tw
 tw() {
-    case "$1" in
-        ask|config|init|help|--help|-h)
-            command termwise "$@"
-            return
-            ;;
-        explain)
-            shift
-            command termwise explain --session-id "$$" "$@"
-            return
-            ;;
-    esac
-    if [[ $# -gt 0 ]]; then
-        command termwise --session-id "$$" "$@"
-    else
-        command termwise --session-id "$$"
-    fi
+    command termwise --session-id "$$" "$@"
 }
 
 _termwise_widget() {
@@ -144,12 +121,16 @@ _termwise_widget() {
         READLINE_POINT=${#READLINE_LINE}
     fi
 }
-# Remove any previous _termwise_widget binding before applying the configured one.
-while IFS= read -r _tw_key; do
-    bind -r "\"$_tw_key\"" 2>/dev/null
-done < <(bind -X 2>/dev/null | awk '/_termwise_widget/{gsub(/^""|"": .*/, "", $0); print}')
-unset _tw_key
-bind -x %s
+# Before bash 4 (macOS ships 3.2) bind -x can neither read nor change the typed
+# line, so the widget would open empty and drop the command it returned.
+if [[ ${BASH_VERSINFO[0]} -ge 4 ]]; then
+    # Remove any previous _termwise_widget binding before applying the configured one.
+    while IFS= read -r _tw_key; do
+        bind -r "$_tw_key"
+    done < <(bind -X 2>/dev/null | awk '/_termwise_widget/{gsub(/^"|":? .*/, ""); print}')
+    unset _tw_key
+    bind -x %s
+fi
 `, shQuote(`"`+readlineKeyseq(bashKey)+`": _termwise_widget`))
 }
 
@@ -164,19 +145,7 @@ func fishSetup(binding string) string {
 	return fmt.Sprintf(`# termwise shell integration
 set -gx TERMWISE_INVOKED_AS tw
 function tw --description 'termwise'
-    switch "$argv[1]"
-        case ask config init help --help -h
-            command termwise $argv
-            return
-        case explain
-            command termwise explain --session-id $fish_pid $argv[2..]
-            return
-    end
-    if test (count $argv) -gt 0
-        command termwise --session-id $fish_pid $argv
-    else
-        command termwise --session-id $fish_pid
-    end
+    command termwise --session-id $fish_pid $argv
 end
 
 function _termwise_widget
@@ -194,11 +163,14 @@ function _termwise_widget
     commandline -f repaint
 end
 
-# Remove any previous _termwise_widget binding before applying the configured one.
-for _tw_key in (bind --user | string replace -rf -- '^bind (\\S+) _termwise_widget$' '$1')
-    bind -e -- $_tw_key
+# Bind in vi insert mode too, which has its own table. Remove any previous
+# _termwise_widget binding before applying the configured one.
+for _tw_mode in default insert
+    for _tw_key in (bind --user -M $_tw_mode | string replace -rf -- '^bind (?:-M \\S+ )?(\\S+) _termwise_widget$' '$1')
+        bind -e -M $_tw_mode -- $_tw_key
+    end
+    bind -M $_tw_mode -- %s _termwise_widget
 end
-bind -- %s _termwise_widget
 `, fishKey)
 }
 
