@@ -6,28 +6,37 @@ import (
 	"strings"
 )
 
-// workDirFull returns the absolute working directory, or "." when it cannot be
-// determined — ReadDir(".") then still lists something sensible.
-func workDirFull() string {
-	wd, err := os.Getwd()
-	if err != nil {
-		return "."
-	}
-	return wd
+// workDir is the working directory, looked up once at startup: the @-dropdown
+// lists relative to it on every keystroke.
+type workDir struct {
+	full   string
+	short  string // home as ~
+	branch string // the git branch checked out there, for the start screen
 }
 
-// workDirShort is the working directory with the home directory as ~.
-func workDirShort() string {
-	wd := workDirFull()
-	if home, err := os.UserHomeDir(); err == nil && home != "" {
-		if wd == home {
-			return "~"
-		}
-		if rest, ok := strings.CutPrefix(wd, home+string(filepath.Separator)); ok {
-			return "~" + string(filepath.Separator) + rest
-		}
+// currentWorkDir falls back to "." when the directory cannot be determined:
+// ReadDir(".") then still lists something sensible.
+func currentWorkDir() workDir {
+	wd, err := os.Getwd()
+	if err != nil {
+		wd = "."
 	}
-	return wd
+	return workDir{full: wd, short: shortenHome(wd), branch: gitBranch(wd)}
+}
+
+// shortenHome writes the home directory at the start of path as ~.
+func shortenHome(path string) string {
+	home, err := os.UserHomeDir()
+	if err != nil || home == "" {
+		return path
+	}
+	if path == home {
+		return "~"
+	}
+	if rest, ok := strings.CutPrefix(path, home+string(filepath.Separator)); ok {
+		return "~" + string(filepath.Separator) + rest
+	}
+	return path
 }
 
 // gitBranch names the branch checked out in dir or the nearest folder above

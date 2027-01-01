@@ -80,8 +80,8 @@ func TestWorkingLineSitsAboveTheInputAndTheFrameFits(t *testing.T) {
 		m.ready = true
 		m.width, m.height = 80, height
 		m.state = stateThinking
-		m.activity = "reading scripts/deploy.sh"
-		m.queued = []string{"then check staging", "and the\nlogs"}
+		m.turn.activity = "reading scripts/deploy.sh"
+		m.turn.queued = []string{"then check staging", "and the\nlogs"}
 		lines := strings.Split(m.fitViewport().render(), "\n")
 		if got, want := len(lines), m.totalViewHeight(); got != want {
 			t.Errorf("height %d: frame is %d lines, totalViewHeight says %d", height, got, want)
@@ -117,7 +117,7 @@ func TestLongQueueIsCapped(t *testing.T) {
 	m.ready = true
 	m.width, m.height = 80, 14
 	m.state = stateThinking
-	m.queued = []string{"a", "b", "c", "d", "e", "f"}
+	m.turn.queued = []string{"a", "b", "c", "d", "e", "f"}
 	// The real input: one row, no line numbers.
 	m.input.ShowLineNumbers = false
 	m.input.SetHeight(1)

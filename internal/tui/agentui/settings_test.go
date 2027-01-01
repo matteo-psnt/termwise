@@ -20,7 +20,7 @@ func newSettingsModel(t *testing.T) Model {
 	if err := config.AddRecentModel(config.RecentModelsPath(m.cfgPath), "openai/gpt-5.5"); err != nil {
 		t.Fatal(err)
 	}
-	m.providerName, m.modelID = "anthropic", "claude-haiku-5-5"
+	m.active.provider, m.active.id = "anthropic", "claude-haiku-5-5"
 	m.state, m.ready = stateIdle, true
 	m.width, m.height = 80, 30
 	return m
@@ -52,7 +52,7 @@ func TestFailedModelSwitchKeepsShowingTheModelInUse(t *testing.T) {
 	m := newSettingsModel(t)
 	m = slash(t, m, "/model")
 	m = update(t, m, keyDown)
-	if m.modelID == "claude-haiku-5-5" {
+	if m.active.id == "claude-haiku-5-5" {
 		t.Fatal("moving the cursor should preview another model")
 	}
 	t.Setenv("ANTHROPIC_API_KEY", "")
@@ -61,34 +61,34 @@ func TestFailedModelSwitchKeepsShowingTheModelInUse(t *testing.T) {
 	if lastError(m) == "" {
 		t.Fatal("switching without a key should fail")
 	}
-	if m.providerName != "anthropic" || m.modelID != "claude-haiku-5-5" {
-		t.Errorf("shows %s/%s, but requests still go to claude-haiku-5-5", m.providerName, m.modelID)
+	if m.active.provider != "anthropic" || m.active.id != "claude-haiku-5-5" {
+		t.Errorf("shows %s/%s, but requests still go to claude-haiku-5-5", m.active.provider, m.active.id)
 	}
 }
 
 func TestCancelledModelPickerRestoresAModelTheCatalogDoesNotKnow(t *testing.T) {
 	m := newSettingsModel(t)
-	m.modelID = "my-own-model"
+	m.active.id = "my-own-model"
 	// The cursor starts on the first row: step off it and back.
 	m = update(t, slash(t, m, "/model"), keyDown, tea.KeyPressMsg{Code: tea.KeyUp})
-	if m.modelID == "my-own-model" {
+	if m.active.id == "my-own-model" {
 		t.Fatal("moving the cursor should preview another model")
 	}
 	m = update(t, m, keyEsc)
-	if m.modelID != "my-own-model" {
-		t.Errorf("model after Esc = %s", m.modelID)
+	if m.active.id != "my-own-model" {
+		t.Errorf("model after Esc = %s", m.active.id)
 	}
 }
 
 func TestEffortOffersEveryLevelTheModelTakes(t *testing.T) {
 	m := newSettingsModel(t)
-	m.effort = "xhigh"
-	if got := update(t, slash(t, m, "/effort"), keyRight, keyEsc); got.effort != "xhigh" {
-		t.Errorf("effort after Esc = %q, want xhigh kept", got.effort)
+	m.active.effort = "xhigh"
+	if got := update(t, slash(t, m, "/effort"), keyRight, keyEsc); got.active.effort != "xhigh" {
+		t.Errorf("effort after Esc = %q, want xhigh kept", got.active.effort)
 	}
 	m = slash(t, m, "/effort max")
-	if m.effort != "max" {
-		t.Errorf("effort = %q (%s), want max", m.effort, lastError(m))
+	if m.active.effort != "max" {
+		t.Errorf("effort = %q (%s), want max", m.active.effort, lastError(m))
 	}
 	if m = slash(t, m, "/effort lots"); !strings.Contains(lastError(m), "max") {
 		t.Errorf("error should list the valid levels: %q", lastError(m))

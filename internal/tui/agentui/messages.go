@@ -21,8 +21,8 @@ type judgmentMsg struct {
 }
 
 func (m Model) judgeCmd(command string) tea.Cmd {
-	model := m.model
-	parent := m.ctx
+	model := m.active.client
+	parent := m.turn.ctx
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(parent, 10*time.Second)
 		defer cancel()
@@ -81,14 +81,14 @@ func (m Model) handleEvents(msg eventsMsg) (tea.Model, tea.Cmd) {
 	// The batch belongs to this channel. An event in it can end the turn and
 	// start the next one (a queued prompt), which swaps m.events; after that
 	// the close and the re-read below are about a run that is already over.
-	ch := m.events
+	ch := m.turn.events
 	var cmds []tea.Cmd
 	for _, ev := range msg.events {
 		if cmd := m.applyEvent(ev); cmd != nil {
 			cmds = append(cmds, cmd)
 		}
 	}
-	if msg.closed && m.events != nil && m.events == ch {
+	if msg.closed && m.turn.events != nil && m.turn.events == ch {
 		// The run ended without saying how: its context was cancelled
 		// from somewhere other than Esc. Don't leave the spinner running.
 		m.finishGeneration()
@@ -96,8 +96,8 @@ func (m Model) handleEvents(msg eventsMsg) (tea.Model, tea.Cmd) {
 		m.state = stateIdle
 	}
 	m.refreshViewport()
-	if !msg.closed && m.events != nil && m.events == ch {
-		cmds = append(cmds, m.wrapActiveGeneration(readEvents(m.events)))
+	if !msg.closed && m.turn.events != nil && m.turn.events == ch {
+		cmds = append(cmds, m.wrapActiveGeneration(readEvents(m.turn.events)))
 	}
 	return m, tea.Batch(cmds...)
 }
@@ -105,23 +105,23 @@ func (m Model) handleEvents(msg eventsMsg) (tea.Model, tea.Cmd) {
 func (m *Model) applyEvent(ev agent.Event) tea.Cmd {
 	switch ev := ev.(type) {
 	case agent.TextDelta:
-		if m.streamIdx < 0 {
+		if m.turn.streamIdx < 0 {
 			m.appendThreadEntries(AssistantEntry{})
-			m.streamIdx = len(m.thread) - 1
+			m.turn.streamIdx = len(m.thread) - 1
 		}
-		e, _ := m.thread[m.streamIdx].(AssistantEntry)
+		e, _ := m.thread[m.turn.streamIdx].(AssistantEntry)
 		e.Content += ev.Text
-		m.thread[m.streamIdx] = e
-		m.activity = "writing"
+		m.thread[m.turn.streamIdx] = e
+		m.turn.activity = "writing"
 	case agent.Retrying:
-		if m.streamIdx >= 0 {
-			m.thread[m.streamIdx] = AssistantEntry{}
+		if m.turn.streamIdx >= 0 {
+			m.thread[m.turn.streamIdx] = AssistantEntry{}
 		}
 	case agent.ThinkingDelta:
 		// Reasoning is not shown in the thread: the working line says so.
-		m.activity = "thinking"
+		m.turn.activity = "thinking"
 	case agent.ToolStart:
-		m.streamIdx = -1
+		m.turn.streamIdx = -1
 		detail := m.relativeDetail(ev.Name, ev.Detail)
 		m.setActivity(ev.Name, detail)
 		// The command and ask tools show up as their own entries (the
@@ -146,7 +146,7 @@ func (m *Model) applyEvent(ev agent.Event) tea.Cmd {
 		if ev.Question != "" {
 			m.appendThreadEntries(AssistantEntry{Content: ev.Question})
 		}
-		m.streamIdx = -1
+		m.turn.streamIdx = -1
 		m.openPrompt(stateAskPicker)
 	case agent.Usage:
 		m.contextTokens = ev.ContextTokens
@@ -167,12 +167,12 @@ func (m *Model) applyEvent(ev agent.Event) tea.Cmd {
 // relativeDetail shows a path argument inside the project relative to it:
 // the model often passes absolute ones. A shell command is left as it ran.
 func (m Model) relativeDetail(tool, detail string) string {
-	if m.cwd == "" {
+	if m.dir.full == "" {
 		return detail
 	}
 	switch tool {
 	case "read", "grep", "glob":
-		return strings.ReplaceAll(detail, m.cwd+string(filepath.Separator), "")
+		return strings.ReplaceAll(detail, m.dir.full+string(filepath.Separator), "")
 	}
 	return detail
 }
@@ -223,11 +223,11 @@ func (m *Model) finishTurn(done agent.Done) tea.Cmd {
 
 // sendQueued sends whatever was typed during the turn that just ended.
 func (m *Model) sendQueued() tea.Cmd {
-	if len(m.queued) == 0 {
+	if len(m.turn.queued) == 0 {
 		return nil
 	}
-	text := strings.Join(m.queued, "\n\n")
-	m.queued = nil
+	text := strings.Join(m.turn.queued, "\n\n")
+	m.turn.queued = nil
 	m.clearShellCommand()
 	m.state = stateIdle
 	_, cmd := m.beginTurn(text)

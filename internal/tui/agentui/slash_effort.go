@@ -11,11 +11,11 @@ import (
 )
 
 func effortArgOptions(m Model) []string {
-	return config.AcceptedEffort(m.providerName, m.modelID)
+	return config.AcceptedEffort(m.active.provider, m.active.id)
 }
 
 func runEffort(m Model, args []string) (tea.Model, tea.Cmd) {
-	if md, ok := catalog.Lookup(m.providerName, m.modelID); !ok || !md.CanThink() {
+	if md, ok := catalog.Lookup(m.active.provider, m.active.id); !ok || !md.CanThink() {
 		name := m.modelShortName()
 		m.appendThreadEntries(ErrorEntry{
 			Content: "Reasoning effort isn't supported by " + name + " — pick a thinking-capable model with /model.",
@@ -37,9 +37,9 @@ func runEffort(m Model, args []string) (tea.Model, tea.Cmd) {
 	}
 	m = previewEffort(m, level)
 	saved := m.saveConfig(func(cfg *config.FileConfig) {
-		pc := cfg.Providers[m.providerName]
-		pc.Effort = m.effort
-		cfg.Providers[m.providerName] = pc
+		pc := cfg.Providers[m.active.provider]
+		pc.Effort = m.active.effort
+		cfg.Providers[m.active.provider] = pc
 	})
 	if saved {
 		m.appendThreadEntries(SystemEntry{Content: "Effort set to " + level + "."})
@@ -60,9 +60,9 @@ func sessionEffort(m Model, value string) (tea.Model, tea.Cmd) {
 // on cursor move, and again with the prior value to revert. The default is
 // stored as "".
 func previewEffort(m Model, value string) Model {
-	m.effort = value
+	m.active.effort = value
 	if value == config.DefaultEffort {
-		m.effort = ""
+		m.active.effort = ""
 	}
 	return m
 }

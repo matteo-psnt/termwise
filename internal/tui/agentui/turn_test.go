@@ -20,19 +20,19 @@ import (
 // "ok", so a submitted prompt runs against it instead of a real provider.
 func withSession(t *testing.T, m Model) Model {
 	t.Helper()
-	m.model = agenttest.New(agenttest.Step{Text: "ok"})
+	m.active.client = agenttest.New(agenttest.Step{Text: "ok"})
 	m.session = agent.NewSession(agent.SessionConfig{})
 	m.renderCache = &renderCache{}
-	m.streamIdx = -1
-	if m.ctx == nil {
+	m.turn.streamIdx = -1
+	if m.turn.ctx == nil {
 		ctx, cancel := context.WithCancel(context.Background())
 		t.Cleanup(cancel)
-		m.ctx, m.cancel = ctx, cancel
+		m.turn.ctx, m.turn.cancel = ctx, cancel
 	}
-	if m.suggestionCtx == nil {
+	if m.suggest.ctx == nil {
 		ctx, cancel := context.WithCancel(context.Background())
 		t.Cleanup(cancel)
-		m.suggestionCtx, m.suggestionCancel = ctx, cancel
+		m.suggest.ctx, m.suggest.cancel = ctx, cancel
 	}
 	return m
 }
@@ -42,15 +42,15 @@ func newEventTestModel(t *testing.T) Model {
 	t.Helper()
 	m := withSession(t, Model{
 		shell: shell{
-			renderer:         testRenderer(),
-			vp:               viewport.New(viewport.WithWidth(80), viewport.WithHeight(10)),
-			input:            textarea.New(),
-			activeGeneration: 1,
-			contextWindow:    32_000,
+			turn:     turnState{activeGeneration: 1},
+			active:   activeModel{contextWindow: 32_000},
+			renderer: testRenderer(),
+			vp:       viewport.New(viewport.WithWidth(80), viewport.WithHeight(10)),
+			input:    textarea.New(),
 		},
 		state: stateThinking,
 	})
-	m.events = make(chan agent.Event)
+	m.turn.events = make(chan agent.Event)
 	return m
 }
 
@@ -67,8 +67,8 @@ func TestTypingWhileBusyQueuesUntilDone(t *testing.T) {
 
 	gotModel, _ := thinkingMode{}.handleKey(m, tea.KeyPressMsg{Code: tea.KeyEnter})
 	m = gotModel.(Model)
-	if len(m.queued) != 1 || m.input.Value() != "" {
-		t.Fatalf("queued=%v input=%q", m.queued, m.input.Value())
+	if len(m.turn.queued) != 1 || m.input.Value() != "" {
+		t.Fatalf("queued=%v input=%q", m.turn.queued, m.input.Value())
 	}
 	if m.state != stateThinking {
 		t.Fatalf("queueing changed state to %v", m.state)
@@ -76,11 +76,11 @@ func TestTypingWhileBusyQueuesUntilDone(t *testing.T) {
 
 	m = applyAll(m, agent.TextDelta{Text: "first answer"}, agent.Done{Text: "first answer"})
 
-	if len(m.queued) != 0 {
-		t.Errorf("queue not sent: %v", m.queued)
+	if len(m.turn.queued) != 0 {
+		t.Errorf("queue not sent: %v", m.turn.queued)
 	}
-	if m.state != stateThinking || m.turnPrompt != "and then?" {
-		t.Errorf("state=%v prompt=%q; the queued text should have started a turn", m.state, m.turnPrompt)
+	if m.state != stateThinking || m.turn.prompt != "and then?" {
+		t.Errorf("state=%v prompt=%q; the queued text should have started a turn", m.state, m.turn.prompt)
 	}
 }
 
@@ -88,26 +88,26 @@ func TestTypingWhileBusyQueuesUntilDone(t *testing.T) {
 // queued prompt, the close belongs to the old run and must not end the new one.
 func TestCloseAfterQueuedSendKeepsTheNewTurn(t *testing.T) {
 	m := newEventTestModel(t)
-	m.queued = []string{"next"}
+	m.turn.queued = []string{"next"}
 
 	gotModel, _ := m.handleEvents(eventsMsg{events: []agent.Event{agent.Done{Text: "a"}}, closed: true})
 	m = gotModel.(Model)
 
-	if m.state != stateThinking || m.events == nil {
-		t.Fatalf("state=%v events=%v; the queued turn was cut short", m.state, m.events)
+	if m.state != stateThinking || m.turn.events == nil {
+		t.Fatalf("state=%v events=%v; the queued turn was cut short", m.state, m.turn.events)
 	}
 }
 
 // Esc puts queued text back in the input instead of sending it.
 func TestInterruptRestoresQueuedText(t *testing.T) {
 	m := newEventTestModel(t)
-	m.queued = []string{"never mind"}
+	m.turn.queued = []string{"never mind"}
 
 	gotModel, _ := thinkingMode{}.handleKey(m, tea.KeyPressMsg{Code: tea.KeyEscape})
 	m = gotModel.(Model)
 
-	if m.input.Value() != "never mind" || len(m.queued) != 0 {
-		t.Errorf("input=%q queued=%v", m.input.Value(), m.queued)
+	if m.input.Value() != "never mind" || len(m.turn.queued) != 0 {
+		t.Errorf("input=%q queued=%v", m.input.Value(), m.turn.queued)
 	}
 }
 
@@ -173,10 +173,10 @@ func TestRenderCacheReusesUnchangedEntries(t *testing.T) {
 // answers the abandoned prompt along with the next one.
 func TestQuitMidTurnKeepsTheInterruptNote(t *testing.T) {
 	m := newEventTestModel(t)
-	m.model = agenttest.New(agenttest.Step{Block: true})
+	m.active.client = agenttest.New(agenttest.Step{Block: true})
 	m.startRun("long question")
 
-	m.cancel()
+	m.turn.cancel()
 	m.waitForRun()
 
 	h := m.session.History()
@@ -195,7 +195,7 @@ func TestModelPickerUsesTheAccountsModels(t *testing.T) {
 		t.Fatal(err)
 	}
 	m := newEventTestModel(t)
-	m.cfgPath, m.providerName = path, "chatgpt"
+	m.cfgPath, m.active.provider = path, "chatgpt"
 	next, _ := m.Update(liveModelsMsg{provider: "chatgpt", models: []provider.Model{{ID: "gpt-6-sol", DisplayName: "GPT-6-Sol"}}})
 	opts := configuredModelOptions(next.(Model))
 	if len(opts) != 1 || opts[0].Label != "GPT-6-Sol" || opts[0].Value != "chatgpt/gpt-6-sol" {

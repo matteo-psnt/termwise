@@ -29,7 +29,7 @@ func (m *Model) beginTurn(text string) (tea.Model, tea.Cmd) {
 	}
 
 	m.thread = append(m.thread, UserEntry{Content: text})
-	m.turnPrompt = content
+	m.turn.prompt = content
 	m.beginGeneration()
 	m.state = stateThinking
 	m.refreshViewport()
@@ -39,7 +39,7 @@ func (m *Model) beginTurn(text string) (tea.Model, tea.Cmd) {
 // effectiveEffort returns the effort to send: configured value, or the default
 // for thinking-capable models, or empty for models without thinking support.
 func (m Model) effectiveEffort() string {
-	return config.EffectiveEffort(m.providerName, m.modelID, m.effort)
+	return config.EffectiveEffort(m.active.provider, m.active.id, m.active.effort)
 }
 
 // handleInitialPrompt sends the prompt tw was started with.
@@ -52,8 +52,8 @@ func (m Model) handleInitialPrompt(prompt string) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	m.initialPrompt = ""
-	if m.promptHistory != nil {
-		m.promptHistory.Push(prompt) //nolint:errcheck // Prompt history should not block sending a message.
+	if m.hist.prompts != nil {
+		m.hist.prompts.Push(prompt) //nolint:errcheck // Prompt history should not block sending a message.
 	}
 	return m.submitMessage(prompt)
 }
@@ -72,10 +72,10 @@ func (m Model) submitCurrentInput() (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	m.input.SetValue("")
-	m.histIdx = -1
-	m.histDraft = ""
-	if m.promptHistory != nil {
-		m.promptHistory.Push(text) //nolint:errcheck // Prompt history should not block sending a message.
+	m.hist.idx = -1
+	m.hist.draft = ""
+	if m.hist.prompts != nil {
+		m.hist.prompts.Push(text) //nolint:errcheck // Prompt history should not block sending a message.
 	}
 	if strings.HasPrefix(text, "/") {
 		return m.dispatchSlashCommand(text)

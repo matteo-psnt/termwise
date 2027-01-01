@@ -125,7 +125,7 @@ func computeAtMatches(value, cwd string) []slashMatch {
 // visibleAtMatches returns the @-dropdown rows to render now, or nil when the
 // dropdown should be hidden.
 func (m Model) visibleAtMatches() []slashMatch {
-	if m.atSel.closed || m.histIdx >= 0 {
+	if m.atSel.closed || m.hist.idx >= 0 {
 		return nil
 	}
 	// A slash line belongs to the slash dropdown. Testing the prefix rather than
@@ -135,7 +135,7 @@ func (m Model) visibleAtMatches() []slashMatch {
 	if strings.HasPrefix(m.input.Value(), "/") {
 		return nil
 	}
-	return computeAtMatches(m.input.Value(), m.cwd)
+	return computeAtMatches(m.input.Value(), m.dir.full)
 }
 
 // handleAtDropdownKey handles navigation and acceptance while the @-dropdown is

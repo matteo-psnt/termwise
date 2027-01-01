@@ -50,9 +50,9 @@ func (m Model) histSearchAccept() (tea.Model, tea.Cmd) {
 // histSearchCancel aborts the search and restores the original draft.
 func (m Model) histSearchCancel() (tea.Model, tea.Cmd) {
 	m.state = stateIdle
-	m.input.SetValue(m.histDraft)
+	m.input.SetValue(m.hist.draft)
 	m.histSearch = histSearchState{}
-	m.histDraft = ""
+	m.hist.draft = ""
 	m.input.CursorEnd()
 	return m, nil
 }

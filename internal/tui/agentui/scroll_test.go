@@ -71,7 +71,7 @@ func TestSubmittingReturnsToTheBottom(t *testing.T) {
 // are reading further up.
 func TestQueuedPromptDoesNotMoveTheReader(t *testing.T) {
 	m := tall(t, stateThinking)
-	m.queued = []string{"next"}
+	m.turn.queued = []string{"next"}
 	m = update(t, m, wheelUp, wheelUp, wheelUp)
 	before := firstRow(m)
 	m = update(t, m, generationMsg{generation: 1, msg: eventsMsg{events: []agent.Event{agent.Done{Text: "ok"}}}})

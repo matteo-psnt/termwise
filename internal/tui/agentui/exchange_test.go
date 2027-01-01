@@ -6,6 +6,6 @@ import "testing"
 // config directory could be resolved.
 func TestLogExchangeWithNilLogDoesNotPanic(_ *testing.T) {
 	m := Model{}
-	m.turnPrompt = "hi"
+	m.turn.prompt = "hi"
 	m.logExchange("text", "hello", 1, nil)
 }

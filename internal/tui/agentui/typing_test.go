@@ -14,7 +14,7 @@ func newScreen(t *testing.T, state tuiState) Model {
 	t.Helper()
 	m := newEventTestModel(t)
 	m.state = state
-	m.histIdx = -1
+	m.hist.idx = -1
 	m.input.ShowLineNumbers = false
 	m.input.SetHeight(1)
 	m.input.Focus()

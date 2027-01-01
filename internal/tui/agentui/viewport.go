@@ -106,9 +106,9 @@ func (m Model) emptyStateHint() string {
 	if m.mode == modeExplain {
 		return dim.Render("  What command should I explain? Paste it below.")
 	}
-	where := "  " + dim.Render(m.workDir)
-	if m.gitBranch != "" {
-		where += faint.Render(" · " + m.gitBranch)
+	where := "  " + dim.Render(m.dir.short)
+	if m.dir.branch != "" {
+		where += faint.Render(" · " + m.dir.branch)
 	}
 	return "\n" + where + "\n\n  " + faint.Render("/ commands   @ add a file   ↑ history")
 }

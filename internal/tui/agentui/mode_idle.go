@@ -99,7 +99,7 @@ func (idleMode) handleKey(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		if s := m.visibleSuggestion(); s != "" {
 			m.input.SetValue(s)
 			m.input.CursorEnd()
-			m.suggestion = ""
+			m.suggest.text = ""
 			return m, nil
 		}
 		return m.updateInputAndResetCompletions(msg)
@@ -110,7 +110,7 @@ func (idleMode) handleKey(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	}
 
 	// Any other typing cancels history navigation, then forwards to the input.
-	if m.histIdx >= 0 {
+	if m.hist.idx >= 0 {
 		m.cancelHistoryNav()
 	}
 	return m.updateInputAndResetCompletions(msg)
@@ -128,8 +128,8 @@ func (m Model) idleEsc() (tea.Model, tea.Cmd) {
 		m.input.SetValue("")
 		m.input.CursorEnd()
 		m.lastEscAt = time.Time{}
-		if m.promptHistory != nil {
-			_ = m.promptHistory.Push(text)
+		if m.hist.prompts != nil {
+			_ = m.hist.prompts.Push(text)
 		}
 		return m, nil
 	}

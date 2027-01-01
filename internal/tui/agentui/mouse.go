@@ -10,6 +10,12 @@ import (
 	"github.com/matteo-psnt/termwise/internal/clipboard"
 )
 
+// copyToast is the note that something was copied.
+type copyToast struct {
+	text  string
+	until time.Time
+}
+
 // copyToastTimeoutMsg fires after the copy confirmation should disappear.
 type copyToastTimeoutMsg struct{}
 
@@ -112,8 +118,8 @@ func (m Model) finishSelection() (Model, tea.Cmd) {
 	if n == 1 {
 		unit = "char"
 	}
-	m.copyToastMsg = fmt.Sprintf("Copied %d %s to clipboard", n, unit)
-	m.copyToastUntil = time.Now().Add(2500 * time.Millisecond)
+	m.toast.text = fmt.Sprintf("Copied %d %s to clipboard", n, unit)
+	m.toast.until = time.Now().Add(2500 * time.Millisecond)
 	return m, tea.Batch(tea.SetClipboard(text), tea.Tick(2500*time.Millisecond, func(time.Time) tea.Msg {
 		return copyToastTimeoutMsg{}
 	}))

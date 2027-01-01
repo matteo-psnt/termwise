@@ -117,47 +117,39 @@ func newModel(cfg modelConfig) Model {
 	suggestionCtx, suggestionCancel := context.WithCancel(context.Background())
 
 	sh := shell{
-		model:            cfg.model,
-		providerName:     cfg.providerName,
-		modelID:          cfg.modelID,
-		mode:             cfg.mode,
-		system:           cfg.system,
-		toolDefs:         cfg.toolDefs,
-		shellWidget:      cfg.shellWidget,
-		contextWindow:    contextWindowFor(cfg.providerName, cfg.modelID),
-		llmJudge:         cfg.llmJudge,
-		suggestions:      cfg.suggestions,
-		effort:           cfg.effort,
-		initialPrompt:    cfg.initialPrompt,
-		stdin:            cfg.stdin,
-		input:            ta,
-		spin:             sp,
-		ctx:              ctx,
-		cancel:           cancel,
-		suggestionCtx:    suggestionCtx,
-		suggestionCancel: suggestionCancel,
-		renderer:         newRenderer(cfg.hasDarkBg, theme.Get(cfg.themeName), 0),
-		renderCache:      &renderCache{},
-		streamIdx:        -1,
-		hasDarkBg:        cfg.hasDarkBg,
-		themeName:        cfg.themeName,
-		closeKey:         cfg.closeKey,
-		promptHistory:    cfg.promptHistory,
-		histIdx:          -1,
-		sessionStore:     cfg.sessionStore,
-		sessionID:        cfg.sessionID,
-		exchanges:        cfg.exchanges,
-		cfgPath:          cfg.cfgPath,
-		workDir:          workDirShort(),
-		cwd:              workDirFull(),
-		tuiTopRow:        cfg.initialCursorRow,
+		active: activeModel{
+			client:        cfg.model,
+			provider:      cfg.providerName,
+			id:            cfg.modelID,
+			effort:        cfg.effort,
+			contextWindow: contextWindowFor(cfg.providerName, cfg.modelID),
+		},
+		turn:          turnState{ctx: ctx, cancel: cancel, streamIdx: -1},
+		suggest:       suggestionState{ctx: suggestionCtx, cancel: suggestionCancel},
+		hist:          promptHistoryNav{prompts: cfg.promptHistory, idx: -1},
+		saved:         savedSession{store: cfg.sessionStore, id: cfg.sessionID, exchanges: cfg.exchanges},
+		dir:           currentWorkDir(),
+		mode:          cfg.mode,
+		system:        cfg.system,
+		toolDefs:      cfg.toolDefs,
+		shellWidget:   cfg.shellWidget,
+		llmJudge:      cfg.llmJudge,
+		suggestions:   cfg.suggestions,
+		initialPrompt: cfg.initialPrompt,
+		stdin:         cfg.stdin,
+		input:         ta,
+		spin:          sp,
+		renderer:      newRenderer(cfg.hasDarkBg, theme.Get(cfg.themeName), 0),
+		renderCache:   &renderCache{},
+		hasDarkBg:     cfg.hasDarkBg,
+		themeName:     cfg.themeName,
+		closeKey:      cfg.closeKey,
+		cfgPath:       cfg.cfgPath,
+		tuiTopRow:     cfg.initialCursorRow,
 	}
 	// Cursor query failed; clampAnchor will pin to the bottom on first WindowSizeMsg.
 	if cfg.initialCursorRow < 0 {
 		sh.tuiTopRow = math.MaxInt32
-	}
-	if sh.cwd != "" {
-		sh.gitBranch = gitBranch(sh.cwd)
 	}
 	sh.input.SetStyles(inputStyles(cfg.hasDarkBg, sh.renderer.styles.Suggestion))
 
@@ -224,8 +216,8 @@ func (m Model) updateInner(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.lastEscAt = time.Time{}
 		return m, nil
 	case copyToastTimeoutMsg:
-		m.copyToastUntil = time.Time{}
-		m.copyToastMsg = ""
+		m.toast.until = time.Time{}
+		m.toast.text = ""
 		return m, nil
 	case tea.KeyPressMsg:
 		return m.handleKey(msg)

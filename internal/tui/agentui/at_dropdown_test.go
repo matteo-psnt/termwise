@@ -139,16 +139,13 @@ func atModel(t *testing.T, value, cwd string, suggestion string) Model {
 
 	return withSession(t, Model{
 		shell: shell{
-			input:            ta,
-			cwd:              cwd,
-			suggestion:       suggestion,
-			histIdx:          -1,
-			ctx:              ctx,
-			cancel:           cancel,
-			suggestionCtx:    suggestionCtx,
-			suggestionCancel: suggestionCancel,
-			contextWindow:    32_000,
-			vp:               viewport.New(viewport.WithWidth(80), viewport.WithHeight(10)),
+			dir:     workDir{full: cwd},
+			suggest: suggestionState{text: suggestion, ctx: suggestionCtx, cancel: suggestionCancel},
+			hist:    promptHistoryNav{idx: -1},
+			turn:    turnState{ctx: ctx, cancel: cancel},
+			active:  activeModel{contextWindow: 32_000},
+			input:   ta,
+			vp:      viewport.New(viewport.WithWidth(80), viewport.WithHeight(10)),
 		},
 		state: stateIdle,
 	})
@@ -180,8 +177,8 @@ func TestEnterAcceptsPathWithoutSubmitting(t *testing.T) {
 	if got.state != stateIdle {
 		t.Fatalf("Enter left state %v, want stateIdle — it must not submit", got.state)
 	}
-	if got.turnPrompt != "" {
-		t.Fatalf("Enter submitted %q; want nothing", got.turnPrompt)
+	if got.turn.prompt != "" {
+		t.Fatalf("Enter submitted %q; want nothing", got.turn.prompt)
 	}
 }
 
@@ -206,8 +203,8 @@ func TestEnterSubmitsWhenPathIsAlreadyComplete(t *testing.T) {
 	if got.state != stateThinking {
 		t.Fatalf("Enter left state %v — it should submit", got.state)
 	}
-	if got.turnPrompt != "explain @main.go" {
-		t.Fatalf("submitted %q, want the untouched prompt", got.turnPrompt)
+	if got.turn.prompt != "explain @main.go" {
+		t.Fatalf("submitted %q, want the untouched prompt", got.turn.prompt)
 	}
 }
 
@@ -222,8 +219,8 @@ func TestTabStillCompletesAnAlreadyCompletePath(t *testing.T) {
 	if v := got.input.Value(); v != "explain @main.go " {
 		t.Fatalf("Tab gave %q, want a trailing space", v)
 	}
-	if got.turnPrompt != "" {
-		t.Fatalf("Tab submitted %q; want nothing", got.turnPrompt)
+	if got.turn.prompt != "" {
+		t.Fatalf("Tab submitted %q; want nothing", got.turn.prompt)
 	}
 }
 
