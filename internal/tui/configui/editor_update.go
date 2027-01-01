@@ -88,8 +88,6 @@ func (m editorModel) updateAuthEditor(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if ae.done {
 		m.authEditor = nil
 		if !ae.cancelled {
-			existing := m.cfg.Providers[ae.provider]
-			ae.result.Model = existing.Model
 			config.SetProvider(&m.cfg, ae.provider, ae.result)
 			m.resetConnectivity()
 			return m, tea.Batch(m.spin.Tick, m.checkConnectivityCmd())
@@ -240,13 +238,7 @@ func (m editorModel) activateRow() (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case rowProvAuth:
-		ae := newAuthEditor(
-			row.provider,
-			m.cfg.Providers[row.provider],
-			row.provider == m.cfg.SelectedProvider,
-			m.connOK,
-			m.styles,
-		)
+		ae := newAuthEditor(row.provider, m.cfg.Providers[row.provider], m.styles)
 		m.authEditor = &ae
 		return m, m.authEditor.Init()
 
