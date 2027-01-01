@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"mvdan.cc/sh/v3/syntax"
@@ -77,65 +78,54 @@ func (e *ruleEngine) validateRedirect(redir *syntax.Redirect) error {
 	}
 }
 
+// isSafeRedirectTarget reports whether writing to target can only write to
+// /dev/null or inside a temp directory, wherever links on the way lead.
 func (e *ruleEngine) isSafeRedirectTarget(target string) bool {
 	if target == "/dev/null" {
 		return true
 	}
-	if !filepath.IsAbs(target) {
+	// Only a clean path: a ".." after a link goes to the parent of where the
+	// link leads, not back along the path as written.
+	if !filepath.IsAbs(target) || filepath.Clean(target) != target || strings.ContainsAny(target, "*?[") {
 		return false
 	}
-	if strings.ContainsAny(target, "*?[") {
-		return false
-	}
-
-	cleaned := filepath.Clean(target)
-	resolved, err := resolveExistingRedirectPath(cleaned)
+	resolved, err := resolveExistingPath(target)
 	if err != nil {
 		return false
 	}
-	for _, root := range e.redirectRoots {
-		if resolved == root || strings.HasPrefix(resolved, root+string(filepath.Separator)) {
-			return true
-		}
-	}
-	return false
+	return slices.ContainsFunc(e.redirectRoots, func(root string) bool {
+		return resolved == root || strings.HasPrefix(resolved, root+string(filepath.Separator))
+	})
 }
 
 func defaultRedirectRoots() []string {
-	seen := map[string]struct{}{}
+	return resolveRoots([]string{"/tmp", "/private/tmp", os.TempDir()})
+}
+
+// resolveRoots returns where the directories really are, for comparing with a
+// resolved path: on macOS /tmp is a link to /private/tmp. Ones that do not
+// exist are left out.
+func resolveRoots(dirs []string) []string {
 	var roots []string
-	for _, root := range []string{"/tmp", "/private/tmp", os.TempDir()} {
-		root = filepath.Clean(root)
-		if root == "" || root == "." {
-			continue
+	for _, dir := range dirs {
+		root, err := filepath.EvalSymlinks(dir)
+		if err == nil && filepath.IsAbs(root) && !slices.Contains(roots, root) {
+			roots = append(roots, root)
 		}
-		if _, ok := seen[root]; ok {
-			continue
-		}
-		seen[root] = struct{}{}
-		roots = append(roots, root)
 	}
 	return roots
 }
 
-func resolveExistingRedirectPath(target string) (string, error) {
-	current := target
+// resolveExistingPath follows every link in target, or in its nearest existing
+// parent when target does not exist yet.
+func resolveExistingPath(target string) (string, error) {
 	for {
-		info, err := os.Lstat(current)
-		if err == nil {
-			if info.Mode()&os.ModeSymlink != 0 {
-				return filepath.EvalSymlinks(current)
-			}
-			return current, nil
-		}
-		if !os.IsNotExist(err) {
+		// A dangling link exists itself, and fails to resolve below.
+		if _, err := os.Lstat(target); err == nil {
+			return filepath.EvalSymlinks(target)
+		} else if !os.IsNotExist(err) {
 			return "", err
 		}
-
-		parent := filepath.Dir(current)
-		if parent == current {
-			return "", errors.New("no existing path component")
-		}
-		current = parent
+		target = filepath.Dir(target)
 	}
 }

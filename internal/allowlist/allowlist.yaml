@@ -50,12 +50,6 @@ rules:
       flags: [--pager]
   - cmd: head
   - cmd: tail
-  - cmd: less
-    deny:
-      # -o/-O and --log-file/--LOG-FILE copy the input to a file. A lesskey
-      # file can set LESSOPEN, which less runs as a preprocessor.
-      flags: [-o, -O, --log-file, --LOG-FILE, -k, --lesskey-file, --lesskey-src, --lesskey-content]
-  - cmd: more
   - cmd: wc
   - cmd: strings
   - cmd: xxd
@@ -137,7 +131,8 @@ rules:
   - cmd: ulimit
   - cmd: sysctl
     deny:
-      flags: [-w, -p, --load, --system]
+      # -f reads values to set from a file.
+      flags: [-w, -p, --load, --system, -f]
   - cmd: ps
   - cmd: pgrep
   - cmd: top
@@ -177,14 +172,15 @@ rules:
         - ls-files
         - ls-tree
         - cat-file
-        - help
         - version
     deny:
       # -c and --config-env set config such as core.fsmonitor or
       # diff.external, which name programs git runs; --exec-path moves where
       # git finds its helper programs; --ext-diff runs a configured external
       # diff; --output writes the diff or log to a file.
-      flags: [--config-env, --exec-path, --ext-diff, --output]
+      # --git-dir can name a directory of the repository whose config
+      # runs programs; git finds the real one itself.
+      flags: [--config-env, --exec-path, --ext-diff, --output, --git-dir]
       # -c sets config only before the subcommand; after it, git log -c is a
       # diff format and -S/-G/-L values can hold any letter.
       global_flags: [-c]
@@ -201,21 +197,6 @@ rules:
         - doc
         - vet
 
-  # ── Rust / Cargo ────────────────────────────────────────────────────────────
-  - cmd: cargo
-    parse:
-      bool_flags: [-q, --quiet, -v, --verbose, --locked, --offline, --frozen]
-    allow:
-      subcommands:
-        - metadata
-        - tree
-        - version
-        - help
-    deny:
-      # --config KEY=VALUE or a config file can set build.rustc or a target
-      # runner; cargo metadata and tree run rustc to learn the target.
-      flags: [--config]
-
   # ── Node ecosystem ───────────────────────────────────────────────────────────
   - cmd: npm
     parse:
@@ -223,21 +204,20 @@ rules:
       bool_flags: [-g, --global, --json, -s, --silent, -q, --quiet]
     allow:
       subcommands: [list, ls, info, show, outdated, view]
-  - cmd: pnpm
-    parse:
-      subcommand_value_flags: [-C, --dir, --prefix, --store-dir, --workspace-dir]
-      bool_flags: [-r, --recursive, -g, --global, -s, --silent]
-    allow:
-      subcommands: [list, ls, info, outdated, audit, why]
     deny:
-      flags: [--fix]
+      # --git names the program npm runs for git, which a config file can
+      # also set. The others choose files npm writes.
+      flags: [--git, --logs-dir, --cache, --userconfig, --globalconfig]
 
   # Not here on purpose: tools whose behaviour the repository itself can
   # turn into running code, so a cloned repo could run anything through an
-  # "allowed" command. yarn runs .yarnrc.yml's yarnPath; bundle evaluates the
-  # Gemfile (Ruby); uv tree can resolve and build packages and rewrite
-  # uv.lock; fx evaluates JavaScript arguments. (ruff check is allowed only
-  # with --no-fix, because pyproject can set fix = true.)
+  # "allowed" command. yarn runs .yarnrc.yml's yarnPath; pnpm loads
+  # .pnpmfile.cjs; cargo runs the rustc named in .cargo/config.toml; poetry
+  # loads plugins from .poetry/plugins; bundle evaluates the Gemfile (Ruby);
+  # uv tree can resolve and build packages and rewrite uv.lock; ruff rewrites
+  # files when pyproject.toml says so; fx evaluates JavaScript arguments.
+  # less and more are left out because their options can load a key file that
+  # sets LESSOPEN, a program to run; cat shows the same here.
 
   # ── Python package tools ─────────────────────────────────────────────────────
   - cmd: pip
@@ -247,7 +227,8 @@ rules:
       subcommands: [list, show, freeze, check, inspect, index]
     deny:
       # --python re-runs pip under the named interpreter.
-      flags: [--python]
+      # These choose files pip writes.
+      flags: [--python, --log, --log-file, --cache-dir]
   - cmd: pip3
     parse:
       bool_flags: [-q, --quiet, -v, --verbose, --isolated, --no-color, --disable-pip-version-check, --no-input, --require-virtualenv]
@@ -255,29 +236,16 @@ rules:
       subcommands: [list, show, freeze, check, inspect, index]
     deny:
       # --python re-runs pip under the named interpreter.
-      flags: [--python]
-  - cmd: poetry
-    parse:
-      bool_flags: [-q, --quiet, -v, -vv, -vvv, --verbose, -n, --no-interaction, --no-ansi, --ansi]
-    allow:
-      # version with an argument bumps the version in pyproject.toml
-      # (validatePoetryCommand).
-      subcommands: [show, check, version, export]
-    deny:
-      flags: [-o, --output]
-  - cmd: ruff   # check must carry --no-fix (validateRuffCommand)
-    parse:
-      bool_flags: [-q, --quiet, -v, --verbose, -s, --silent]
-    allow:
-      subcommands: [check, --version]
-    deny:
-      # These edit the checked files or write a report file.
-      flags: [--fix, --fix-only, --unsafe-fixes, --add-noqa, -o, --output-file]
+      # These choose files pip writes.
+      flags: [--python, --log, --log-file, --cache-dir]
 
   # ── Ruby / Bundler ───────────────────────────────────────────────────────────
   - cmd: gem
     allow:
       subcommands: [list, info, outdated, contents, dependency, search, spec]
+    deny:
+      # A gemrc can add a directory of plugins, which are Ruby code.
+      flags: [--config-file]
 
   # ── Docker / container tools ────────────────────────────────────────────────
   - cmd: docker
@@ -307,6 +275,9 @@ rules:
       bool_flags: [--verbose, --no-ansi, --compatibility, --all-resources]
     allow:
       subcommands: [ps, logs, config, version, images, top]
+    deny:
+      # config -o writes the result to a file.
+      flags: [-o, --output]
   - cmd: podman
     parse:
       bool_flags: [-r, --remote]
@@ -315,7 +286,8 @@ rules:
     deny:
       # Each names a program podman runs (OCI runtime, conmon, network
       # helper, overlay mount_program) or loads a containers.conf that can.
-      flags: [--runtime, --conmon, --network-cmd-path, --storage-opt, --module]
+      # Hooks are programs; the profiles are files podman writes.
+      flags: [--runtime, --conmon, --network-cmd-path, --storage-opt, --module, --hooks-dir, --cpu-profile, --memory-profile]
 
   # ── Kubernetes ──────────────────────────────────────────────────────────────
   - cmd: kubectl
@@ -335,7 +307,8 @@ rules:
         - api-versions
     deny:
       # A kubeconfig can name an exec credential plugin that kubectl runs.
-      flags: [--kubeconfig]
+      # A kuberc can set those flags by default. The rest write files.
+      flags: [--kubeconfig, --kuberc, --profile, --profile-output, --output-directory, --cache-dir]
   - cmd: helm
     parse:
       subcommand_value_flags: [-n, --kube-context, --kubeconfig, --namespace, --registry-config, --repository-cache, --repository-config]
@@ -357,9 +330,15 @@ rules:
   - cmd: brew
     allow:
       subcommands: [list, info, outdated, search, deps, uses, doctor, config, --version]
+    deny:
+      # These open a web browser.
+      flags: [--github, --repology, --macports, --fink, --opensuse, --fedora, --archlinux, --debian, --ubuntu]
   - cmd: apt
     allow:
       subcommands: [list, show, search, depends, rdepends, --version]
+    deny:
+      # Configuration can name programs apt runs.
+      flags: [-o, --option, -c, --config-file]
   - cmd: dpkg
     allow:
       subcommands: [-l, -s, -L, -S, --list, --status, --listfiles, --search]
@@ -369,7 +348,8 @@ rules:
     deny:
       # Macro expansion runs %(shell) and %{lua:} code; --pipe runs a
       # command on the output.
-      flags: [--eval, -E, --define, -D, --macros, --rcfile, --load, --pipe]
+      # A spec file can run code as it is read.
+      flags: [--eval, -E, --define, -D, --macros, --rcfile, --load, --pipe, --specfile]
   - cmd: pacman
     allow:
       # --sync alone installs; -Si and -Ss only read.

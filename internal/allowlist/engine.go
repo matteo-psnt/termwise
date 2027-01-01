@@ -55,9 +55,13 @@ func (e *ruleEngine) needsApproval(command string) bool {
 }
 
 func (e *ruleEngine) approvalReason(command string) string {
-	command = strings.TrimSpace(command)
+	// Only what bash skips too: to it, other white space is a word.
+	command = strings.Trim(command, " \t\n")
 	if command == "" {
 		return "the command is empty"
+	}
+	if misreadable(command) {
+		return "it has control characters, a line continuation or a $ that shells read differently"
 	}
 
 	segments, err := e.parseCommand(command)
@@ -136,6 +140,9 @@ func (e *ruleEngine) builtinReason(cmd parsedCommand) string {
 			continue
 		}
 		reason := e.ruleReason(rule, cmd)
+		if reason == "" && cmd.Globs && !e.argumentProof(cmd.Name) {
+			reason = "an unquoted * ? or [ could match a file named like one of " + cmd.Name + "'s flags"
+		}
 		if reason == "" {
 			return ""
 		}

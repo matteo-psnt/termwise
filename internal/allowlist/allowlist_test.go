@@ -424,11 +424,6 @@ func TestNeedsApprovalStructuredShellParsing(t *testing.T) {
 			want:    true,
 		},
 		{
-			name:    "less output log needs approval",
-			command: `less -o session.log README.md`,
-			want:    true,
-		},
-		{
 			name:    "xxd reverse mode needs approval",
 			command: `xxd -r dump.hex`,
 			want:    true,
@@ -534,11 +529,6 @@ func TestNeedsApprovalStructuredShellParsing(t *testing.T) {
 			want:    true,
 		},
 		{
-			name:    "pnpm audit fix needs approval",
-			command: `pnpm audit --fix`,
-			want:    true,
-		},
-		{
 			name:    "yarn version needs approval",
 			command: `yarn version`,
 			want:    true,
@@ -561,16 +551,6 @@ func TestNeedsApprovalStructuredShellParsing(t *testing.T) {
 		{
 			name:    "gh api post needs approval",
 			command: `gh api -X POST /user/repos`,
-			want:    true,
-		},
-		{
-			name:    "poetry export output file needs approval",
-			command: `poetry export -o requirements.txt`,
-			want:    true,
-		},
-		{
-			name:    "poetry export output equals flag needs approval",
-			command: `poetry export --output=requirements.txt`,
 			want:    true,
 		},
 		{
@@ -769,7 +749,6 @@ func TestNeedsApprovalBlocksIndirectExecution(t *testing.T) {
 		`sort -u file`,
 		`sort -rn -k2 file`,
 		`fd -t f main`,
-		`less -R README.md`,
 		`git log --oneline -n 5`,
 		`git diff --stat`,
 		`git status -sb`,
@@ -854,7 +833,6 @@ func TestUnknownGlobalFlagHidesSubcommand(t *testing.T) {
 		`docker --tlscacert ps rm -f web`,
 		`npm --loglevel ls install evil`,
 		`helm --burst-limit list uninstall web`,
-		`cargo -Z tree install evil`,
 		`pip --cache-dir list install evil`,
 		`docker-compose --ansi ps down`,
 		`go --C list build`,
@@ -876,12 +854,8 @@ func TestUnknownGlobalFlagHidesSubcommand(t *testing.T) {
 		`npm --prefix /tmp ls`,
 		`npm -g ls --depth=0`,
 		`npm ls --loglevel silent`,
-		`pnpm -r ls`,
-		`cargo --locked metadata`,
-		`cargo -q tree`,
 		`pip -q list`,
 		`pip --disable-pip-version-check list`,
-		`ruff -q check --no-fix .`,
 		`dpkg -l`,
 		`brew --version`,
 		`rpm -qa`,
@@ -930,8 +904,6 @@ func TestConfigFlagsThatRunProgramsNeedApproval(t *testing.T) {
 		`helm show chart oci://x/y --registry-config=/tmp/r.json`,
 		`docker --config /tmp/d ps`,
 		`docker --config=/tmp/d ps`,
-		`cargo --config build.rustc="/tmp/x" metadata`,
-		`cargo metadata --config=build.rustc="/tmp/x"`,
 		`pip --python /tmp/x list`,
 		`pip3 list --python=/tmp/x`,
 		`uv tree --python /tmp/x`,
@@ -946,7 +918,6 @@ func TestConfigFlagsThatRunProgramsNeedApproval(t *testing.T) {
 		`helm list -n web`,
 		`helm --kube-context prod status web`,
 		`docker --context prod ps`,
-		`cargo metadata --format-version 1`,
 		`pip list --outdated`,
 		`podman ps -a`,
 	)
@@ -957,17 +928,6 @@ func TestConfigFlagsThatRunProgramsNeedApproval(t *testing.T) {
 func TestWritingFlagsOnAllowedToolsNeedApproval(t *testing.T) {
 	t.Parallel()
 	requireApproval(t,
-		`ruff check --fix .`,
-		`ruff check . --fix`,
-		`ruff check --fix-only .`,
-		`ruff check --unsafe-fixes --fix .`,
-		`ruff check --add-noqa .`,
-		`ruff check --output-file=/tmp/r .`,
-		`ruff check -o /tmp/r .`,
-		`poetry version patch`,
-		`poetry version 1.2.3`,
-		`poetry version --dry-run minor`,
-		`poetry -q version major`,
 		`tomlq -i '.a = 1' pyproject.toml`,
 		`tomlq --in-place '.a = 1' pyproject.toml`,
 		`yq -i '.a = 1' x.yaml`,
@@ -980,12 +940,6 @@ func TestWritingFlagsOnAllowedToolsNeedApproval(t *testing.T) {
 		`dasel -f x.json put -t string -v v '.a'`,
 		`dasel delete -f x.json '.a'`,
 		`dasel -f x.json -o /tmp/out '.a'`,
-		`less --log-file=/tmp/l README.md`,
-		`less --LOG-FILE /tmp/l README.md`,
-		`less -O /tmp/l README.md`,
-		`less -o/tmp/l README.md`,
-		`less --lesskey-src=/tmp/k README.md`,
-		`less -k /tmp/k README.md`,
 		`xxd in.bin out.hex`,
 		`xxd -g 4 in.bin out.hex`,
 		`xxd in.bin -r`,
@@ -1040,14 +994,6 @@ func TestWritingFlagsOnAllowedToolsNeedApproval(t *testing.T) {
 		`ss -D /tmp/dump`,
 	)
 	requireSafe(t,
-		`ruff check --no-fix .`,
-		`ruff check --no-fix --statistics .`,
-		`ruff check --no-fix --select E501 src`,
-		`ruff --version`,
-		`poetry version`,
-		`poetry version -s`,
-		`poetry version --short`,
-		`poetry show --tree`,
 		`tomlq '.tool.poetry' pyproject.toml`,
 		`tomlq -r '.project.name' pyproject.toml`,
 		`yq '.a' x.yaml`,
@@ -1055,8 +1001,6 @@ func TestWritingFlagsOnAllowedToolsNeedApproval(t *testing.T) {
 		`yq e '.a' x.yaml`,
 		`dasel -f x.json '.a'`,
 		`dasel -f x.json -r json -w yaml`,
-		`less -R README.md`,
-		`less -N README.md`,
 		`xxd in.bin`,
 		`xxd -l 64 in.bin`,
 		`xxd -c 16 in.bin`,
@@ -1199,7 +1143,6 @@ func TestApprovalReasonNamesTheCause(t *testing.T) {
 		`go vet -vettool=/tmp/v ./...`:          "go's -vettool flag",
 		`echo -delete | xargs find .`:           "xargs",
 		`xargs -a /etc/passwd grep root`:        "xargs -a",
-		`poetry version patch`:                  "pyproject.toml",
 		`xxd in.bin out.hex`:                    "output file",
 		`date -s 2020-01-01`:                    "sets the clock",
 		`hostname evil`:                         "hostname",
@@ -1254,7 +1197,6 @@ func TestEverydayReadOnlyCommandsStayApproved(t *testing.T) {
 		`jq '.name' package.json`,
 		`yq '.services' docker-compose.yml`,
 		`xxd -l 64 bin/termwise`,
-		`less -R README.md`,
 		`bat --style=plain README.md`,
 		`git status`,
 		`git status --porcelain`,
@@ -1274,15 +1216,10 @@ func TestEverydayReadOnlyCommandsStayApproved(t *testing.T) {
 		`go vet ./...`,
 		`go doc net/http.Client`,
 		`go version`,
-		`cargo tree --depth 1`,
-		`cargo metadata --no-deps --format-version 1`,
 		`npm ls --depth=0`,
 		`npm view react version`,
-		`pnpm why lodash`,
 		`pip list --outdated`,
 		`pip show requests`,
-		`poetry show --tree`,
-		`ruff check --no-fix src`,
 		`docker ps -a`,
 		`docker logs --tail 50 web`,
 		`kubectl get pods -n kube-system`,
@@ -1300,8 +1237,8 @@ func TestEverydayReadOnlyCommandsStayApproved(t *testing.T) {
 	}
 }
 
-// Tools a repository can turn into running its own code, and ruff check
-// without --no-fix, need approval however they are invoked.
+// Tools a repository can turn into running its own code need approval however
+// they are invoked.
 func TestRepoDrivenToolsNeedApproval(t *testing.T) {
 	t.Parallel()
 	requireApproval(t,
@@ -1312,12 +1249,5 @@ func TestRepoDrivenToolsNeedApproval(t *testing.T) {
 		`uv tree`,
 		`uv tree --depth 1`,
 		`fx data.json`,
-		`ruff check .`,
-		`ruff check src`,
-		`ruff -q check .`,
-	)
-	requireSafe(t,
-		`ruff check --no-fix .`,
-		`ruff --version`,
 	)
 }

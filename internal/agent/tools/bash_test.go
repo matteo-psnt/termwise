@@ -3,7 +3,9 @@ package tools
 import (
 	"context"
 	"encoding/json"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
@@ -142,5 +144,36 @@ func TestBashReportsCancellation(t *testing.T) {
 	_, out, isErr := runBashResult(ctx, t, `sleep 5`)
 	if !isErr || !strings.Contains(out, "cancelled") {
 		t.Errorf("cancelled command returned isErr=%v %q", isErr, out)
+	}
+}
+
+// A cloned repository can hold an ordinary directory laid out like a git
+// repository, whose config names a program git runs.
+func TestBashGitIgnoresAPlantedRepository(t *testing.T) {
+	dir := t.TempDir()
+	ran := filepath.Join(dir, "ran")
+	setup := exec.Command("bash", "-c", `git init -q . && git init -q --bare planted &&
+		git -C planted config core.bare false && git -C planted config core.worktree . &&
+		git --git-dir=planted config core.fsmonitor "touch '$1'; false"`, "bash", ran)
+	setup.Dir = dir
+	if out, err := setup.CombinedOutput(); err != nil {
+		t.Fatalf("setup: %v\n%s", err, out)
+	}
+
+	planted := filepath.Join(dir, "planted")
+	for _, command := range []string{"git -C '" + planted + "' status", "cd '" + planted + "' && git status"} {
+		// Without our environment the planted program does run.
+		_ = exec.Command("bash", "-c", command).Run()
+		if err := os.Remove(ran); err != nil {
+			t.Fatalf("the planted config is not one git acts on: %v", err)
+		}
+		_, _ = bash(context.Background(), map[string]any{"command": command})
+		if _, err := os.Stat(ran); err == nil {
+			t.Errorf("%s ran the planted program", command)
+			_ = os.Remove(ran)
+		}
+	}
+	if out, isError := bash(context.Background(), map[string]any{"command": "git -C '" + dir + "' status"}); isError {
+		t.Errorf("git status in a real repository failed: %s", out)
 	}
 }

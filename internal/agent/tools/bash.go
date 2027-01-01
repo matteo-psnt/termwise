@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
 	"strings"
 	"sync"
@@ -70,6 +71,19 @@ type bashResult struct {
 	ExitCode int    `json:"exit_code"`
 }
 
+// safeEnv keeps commands that only read from doing more because of files in the
+// repository they run in, or on their own account.
+var safeEnv = []string{
+	// A directory laid out like a git repository can be committed inside
+	// another, and its config runs programs. Real bare repositories then need
+	// --git-dir.
+	"GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=safe.bareRepository", "GIT_CONFIG_VALUE_0=explicit",
+	// A repository's .npmrc can name another program as git.
+	"npm_config_git=git",
+	// brew outdated and others update Homebrew first.
+	"HOMEBREW_NO_AUTO_UPDATE=1",
+}
+
 // bash executes a shell command and returns the result as a JSON string.
 // Returns (content, isError).
 func bash(ctx context.Context, input map[string]any) (string, bool) {
@@ -88,6 +102,7 @@ func bash(ctx context.Context, input map[string]any) (string, bool) {
 	stderr := &cappedBuffer{max: maxBashOutputBytes, onFull: stop}
 
 	cmd := exec.CommandContext(runCtx, commandShell(), "-c", command)
+	cmd.Env = append(os.Environ(), safeEnv...)
 	cmd.Stdout = stdout
 	cmd.Stderr = stderr
 	killProcessGroup(cmd)

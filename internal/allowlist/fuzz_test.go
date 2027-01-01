@@ -10,6 +10,7 @@ var fuzzSeeds = []string{
 	`find . -name '*.go'`, `echo hi | wc -l`, `PAGER=cat git log`, `sort -uo out.txt in.txt`,
 	`xargs cat`, `go env GOPATH`, `ls; rm -rf /`, `cat $(echo x)`, "ls\nrm x", `a && b || c`,
 	`git --no-pager diff`, `printf '%s' "$HOME"`, `env`, `ls > /tmp/x`, `cat <<EOF`,
+	`find . \-delete`, `sort {-o,out} in`, `rg x *`, `find . -exec cat {} \;`, `xargs -l cat`,
 }
 
 // The rules must answer any input without panicking, and the two entry points
@@ -34,8 +35,8 @@ func FuzzApprovedCommandCannotCarryAWrite(f *testing.F) {
 		f.Add(s)
 	}
 	f.Fuzz(func(t *testing.T, cmd string) {
-		if NeedsApproval(cmd) || strings.ContainsAny(cmd, "#\\'\"`") {
-			// Quotes, comments and escapes can swallow the suffix as text.
+		if NeedsApproval(cmd) || strings.ContainsAny(cmd, "#'\"`") {
+			// Quotes and comments can swallow the suffix as text.
 			return
 		}
 		for _, tail := range []string{

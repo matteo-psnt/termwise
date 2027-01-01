@@ -3,6 +3,7 @@ package allowlist
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"mvdan.cc/sh/v3/syntax"
@@ -11,6 +12,30 @@ import (
 type parsedCommand struct {
 	Name string
 	Args []string
+	// Globs is set when a word has an unquoted *, ? or [, so the command gets
+	// file names that Args does not show.
+	Globs bool
+}
+
+// misreadable reports whether a command has something the parser and bash are
+// known to read differently, so that what is judged is not what would run:
+//
+//   - control characters: the parser drops a carriage return, bash keeps it;
+//   - a backslash before a newline: after a $ or in a comment, only one of the
+//     two joins the lines;
+//   - a $ before a non-ASCII character: bash 3.2 takes it for a variable name.
+func misreadable(command string) bool {
+	for i := range len(command) {
+		switch c := command[i]; {
+		case c < ' ' && c != '\n' && c != '\t', c == 0x7f:
+			return true
+		case c == '\n' && i > 0 && command[i-1] == '\\':
+			return true
+		case c >= 0x80 && i > 0 && command[i-1] == '$':
+			return true
+		}
+	}
+	return false
 }
 
 func (e *ruleEngine) parseCommand(command string) ([]parsedCommand, error) {
@@ -72,19 +97,21 @@ func parseCallExpr(cmd *syntax.CallExpr) (parsedCommand, error) {
 	}
 
 	tokens := make([]string, 0, len(cmd.Args))
+	globs := false
 	for _, word := range cmd.Args {
 		lit, ok := literalWord(word)
 		if !ok {
-			return parsedCommand{}, errors.New("it uses a value only known when it runs, such as $VAR or $(...)")
+			return parsedCommand{}, errNotLiteral
 		}
 		tokens = append(tokens, lit)
+		globs = globs || strings.ContainsAny(unquoted(word), "*?[")
 	}
-	parsed, ok := parsedCommandFromTokens(tokens)
-	if !ok {
-		return parsedCommand{}, errors.New("it only sets variables")
-	}
+	parsed := parsedCommandFromTokens(tokens)
+	parsed.Globs = globs
 	return parsed, nil
 }
+
+var errNotLiteral = errors.New("it uses a word only known when it runs, such as $VAR, $(...), {a,b} or an unquoted backslash")
 
 func validateAssignments(assigns []*syntax.Assign) error {
 	for _, assign := range assigns {
@@ -131,16 +158,34 @@ func isPagerVar(name string) bool {
 	return name == "PAGER" || name == "GIT_PAGER"
 }
 
+// literalWord returns the exact argument bash makes of a word, or false when
+// that is not certain from the text alone. The rules compare arguments with
+// flag names, so a word read even slightly differently from bash (\-delete,
+// {-o,out}) would hide a flag from them.
+//
+// Globs are the one expansion let through: callers have to check for them.
 func literalWord(word *syntax.Word) (string, bool) {
 	if word == nil {
 		return "", false
 	}
-	return literalWordParts(word.Parts)
-}
+	raw := unquoted(word)
+	if strings.Contains(raw, `\`) {
+		// Find's operators are the only escapes needed in practice; anything
+		// else can be quoted instead.
+		switch raw {
+		case `\;`, `\(`, `\)`, `\!`:
+			return raw[1:], len(word.Parts) == 1
+		}
+		return "", false
+	}
+	// Bash expands braces around a comma or a range, and leaves {} and
+	// HEAD@{1} alone.
+	if _, inner, ok := strings.Cut(raw, "{"); ok && (strings.Contains(inner, ",") || strings.Contains(inner, "..")) {
+		return "", false
+	}
 
-func literalWordParts(parts []syntax.WordPart) (string, bool) {
 	var b strings.Builder
-	for _, part := range parts {
+	for _, part := range word.Parts {
 		switch part := part.(type) {
 		case *syntax.Lit:
 			b.WriteString(part.Value)
@@ -153,11 +198,13 @@ func literalWordParts(parts []syntax.WordPart) (string, bool) {
 			if part.Dollar {
 				return "", false
 			}
-			s, ok := literalWordParts(part.Parts)
-			if !ok {
-				return "", false
+			for _, inner := range part.Parts {
+				lit, ok := inner.(*syntax.Lit)
+				if !ok {
+					return "", false
+				}
+				b.WriteString(dblQuoteEscapes.Replace(lit.Value))
 			}
-			b.WriteString(s)
 		default:
 			return "", false
 		}
@@ -165,16 +212,29 @@ func literalWordParts(parts []syntax.WordPart) (string, bool) {
 	return b.String(), true
 }
 
-func parsedCommandFromTokens(tokens []string) (parsedCommand, bool) {
-	if len(tokens) == 0 {
-		return parsedCommand{}, false
+// dblQuoteEscapes undoes the only escapes bash knows inside double quotes; a
+// backslash before anything else stays.
+var dblQuoteEscapes = strings.NewReplacer(`\\`, `\`, `\"`, `"`, "\\`", "`", `\$`, `$`)
+
+// unquoted returns the parts of a word outside quotes, where the shell acts on
+// special characters.
+func unquoted(word *syntax.Word) string {
+	var b strings.Builder
+	for _, part := range word.Parts {
+		if lit, ok := part.(*syntax.Lit); ok {
+			b.WriteString(lit.Value)
+		}
 	}
-	// The name is kept exactly as written. Rules are keyed by bare names that
-	// the shell looks up on PATH; a word with a slash runs that file instead,
-	// so ./ls or /tmp/x/cat is some other program that only shares a name.
-	// Leaving the slash in means no rule matches and it needs approval.
-	return parsedCommand{
-		Name: tokens[0],
-		Args: append([]string(nil), tokens[1:]...),
-	}, true
+	return b.String()
+}
+
+// parsedCommandFromTokens splits a command's words, of which there must be at
+// least one, into its name and arguments.
+//
+// The name is kept exactly as written. Rules are keyed by bare names that the
+// shell looks up on PATH; a word with a slash runs that file instead, so ./ls
+// or /tmp/x/cat is some other program that only shares a name. Leaving the
+// slash in means no rule matches and it needs approval.
+func parsedCommandFromTokens(tokens []string) parsedCommand {
+	return parsedCommand{Name: tokens[0], Args: slices.Clone(tokens[1:])}
 }
