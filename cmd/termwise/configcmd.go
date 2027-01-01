@@ -57,12 +57,18 @@ var configCmd = &cobra.Command{
 			fmt.Fprintf(os.Stderr, "Warning: %s\n\nOpening file for repair — fix it and save, or delete it to start fresh.\n\n", err)
 			return editConfig()
 		}
-		err = configui.Open(cfgPath, cfg, exists)
-		if errors.Is(err, configui.ErrSignInChatGPT) {
-			return loginChatGPT(cmd.Context())
-		}
-		return err
+		return openConfig(cmd.Context(), cfgPath, cfg, exists)
 	},
+}
+
+// openConfig runs the config screens, or first-time setup when there is no
+// config yet, and then the browser sign-in if the user chose it there.
+func openConfig(ctx context.Context, cfgPath string, cfg config.FileConfig, exists bool) error {
+	err := configui.Open(cfgPath, cfg, exists)
+	if errors.Is(err, configui.ErrSignInChatGPT) {
+		return loginChatGPT(ctx)
+	}
+	return err
 }
 
 // ---------------------------------------------------------------------------

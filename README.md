@@ -83,14 +83,9 @@ That gives you the `tw` function and binds Ctrl+T. The key needs bash 4 or newer
 so with the bash 3.2 that macOS ships you get `tw` without it. `termwise` on its
 own works without any of this; you just type the longer name and lose the widget.
 
-Then pick a provider:
-
-```bash
-tw config
-```
-
-First run walks you through provider, model and theme, and where the API key
-comes from — an environment variable, a command, or the system keychain.
+The first `tw` walks you through provider, model and theme, and where the API key
+comes from — an environment variable, a command, or the system keychain. `tw config`
+changes them later.
 Anthropic, OpenAI, Groq, DeepSeek and OpenRouter are built in, plus **Ollama** if
 you'd rather nothing left the machine. Model lists come from the providers
 themselves, so new models show up without a termwise release.

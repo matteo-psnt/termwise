@@ -3,6 +3,7 @@ package main
 import (
 	"charm.land/fantasy"
 
+	"errors"
 	"fmt"
 	"os"
 	"regexp"
@@ -162,6 +163,9 @@ func main() {
 
 func openTUI(initialPrompt string, sessionID string, forceResume bool) error {
 	rt, err := resolveTUIRuntime()
+	if errors.Is(err, config.ErrNoConfig) && interactive() {
+		rt, err = firstRun()
+	}
 	if err != nil {
 		return err
 	}
