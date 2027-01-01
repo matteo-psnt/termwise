@@ -87,7 +87,7 @@ func handleConfigCaptureKey(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	}
 	def := m.configEditor.setting
 	m = applyConfigValue(m, def, zsh)
-	m.persistConfigValue(def, zsh)
+	m.saveConfig(func(cfg *config.FileConfig) { def.Set(cfg, zsh) })
 	def.Set(&m.configEditor.cfg, zsh)
 	m.configEditor.chooser = rebuildChooser(m.configEditor.chooser, m.configEditor.cfg)
 	m = backToChooser(m)
@@ -113,7 +113,7 @@ func handleConfigValueKey(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	}
 	if res.submitted {
 		m = applyConfigValue(m, def, choice)
-		m.persistConfigValue(def, choice)
+		m.saveConfig(func(cfg *config.FileConfig) { def.Set(cfg, choice) })
 		def.Set(&m.configEditor.cfg, choice)
 		m.configEditor.chooser = rebuildChooser(m.configEditor.chooser, m.configEditor.cfg)
 		m = backToChooser(m)

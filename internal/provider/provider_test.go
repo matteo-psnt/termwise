@@ -226,3 +226,12 @@ func TestErrorUnwrapsToTheCause(t *testing.T) {
 		t.Errorf("errors.As did not recover the kind, got %+v", provErr)
 	}
 }
+
+func TestServerErrorsAreExplained(t *testing.T) {
+	for status, want := range map[int]string{503: "overloaded", 529: "overloaded", 500: "HTTP 500"} {
+		err := MapError(&fantasy.ProviderError{StatusCode: status, Message: `{"type":"error"}`})
+		if !strings.Contains(err.Error(), want) || strings.Contains(err.Error(), "{") {
+			t.Errorf("%d: %q", status, err)
+		}
+	}
+}

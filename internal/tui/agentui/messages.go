@@ -113,6 +113,10 @@ func (m *Model) applyEvent(ev agent.Event) tea.Cmd {
 		e.Content += ev.Text
 		m.thread[m.streamIdx] = e
 		m.activity = "writing"
+	case agent.Retrying:
+		if m.streamIdx >= 0 {
+			m.thread[m.streamIdx] = AssistantEntry{}
+		}
 	case agent.ThinkingDelta:
 		// Reasoning is not shown in the thread: the working line says so.
 		m.activity = "thinking"

@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"charm.land/fantasy"
 
@@ -160,6 +161,7 @@ func (s *Session) run(ctx context.Context, prompt string, ch chan<- Event) {
 			}
 			return ctx, fantasy.PrepareStepResult{Messages: provider.MarkCache(cfg.ProviderName, msgs)}, nil
 		},
+		OnRetry: func(*fantasy.ProviderError, time.Duration) { emit(Retrying{}) },
 		OnTextDelta: func(_, text string) error {
 			emit(TextDelta{Text: text})
 			return nil
