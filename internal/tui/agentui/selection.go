@@ -1,8 +1,6 @@
 package agentui
 
 import (
-	"os/exec"
-	"runtime"
 	"strings"
 	"unicode/utf8"
 
@@ -163,28 +161,4 @@ func sliceByCol(plain string, colStart, colEnd int) string {
 		}
 	}
 	return b.String()
-}
-
-// copyToClipboard writes text to the OS clipboard via the platform-appropriate
-// CLI tool. Falls back silently when no tool is available.
-func copyToClipboard(text string) error {
-	var cmd *exec.Cmd
-	switch runtime.GOOS {
-	case "darwin":
-		cmd = exec.Command("pbcopy")
-	case "linux":
-		if _, err := exec.LookPath("wl-copy"); err == nil {
-			cmd = exec.Command("wl-copy")
-		} else if _, err := exec.LookPath("xclip"); err == nil {
-			cmd = exec.Command("xclip", "-selection", "clipboard")
-		} else {
-			return nil
-		}
-	case "windows":
-		cmd = exec.Command("clip")
-	default:
-		return nil
-	}
-	cmd.Stdin = strings.NewReader(text)
-	return cmd.Run()
 }

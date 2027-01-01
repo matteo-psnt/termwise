@@ -28,7 +28,7 @@ var proposalActions = []look.Item{
 }
 
 var commandProposalKeys = append(keymap{
-	{keys: []string{"a", "y", "1"}, label: "a", desc: "put the command on your prompt", run: Model.quit},
+	{keys: []string{"a", "y", "1"}, label: "a", desc: "accept the command", run: Model.quit},
 	{keys: []string{"e", "2"}, label: "e", desc: "edit the command", run: Model.editCommandProposal},
 	{keys: []string{"d", "n", "esc", "3"}, label: "d", desc: "dismiss", run: Model.askWhyNot},
 }, scrollKeys...)
@@ -96,7 +96,11 @@ func (commandProposalMode) renderInputRow(m Model, vpW int) string {
 	}
 	body := append(m.commandLines(m.shellCommand, look.Inner(vpW)), "")
 	body = append(body, s.List(proposalActions, m.proposal.at, 0, len(proposalActions))...)
-	return s.Panel(look.Panel{Title: "Put this command on your prompt?", Body: body}, vpW)
+	title := "Copy this command?"
+	if m.shellWidget {
+		title = "Put this command on your prompt?"
+	}
+	return s.Panel(look.Panel{Title: title, Body: body}, vpW)
 }
 
 // commandLines shows a command as "$ command", wrapped to w.

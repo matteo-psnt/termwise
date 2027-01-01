@@ -6,6 +6,8 @@ import (
 	"unicode/utf8"
 
 	tea "charm.land/bubbletea/v2"
+
+	"github.com/matteo-psnt/termwise/internal/clipboard"
 )
 
 // copyToastTimeoutMsg fires after the copy confirmation should disappear.
@@ -104,7 +106,7 @@ func (m Model) finishSelection() (Model, tea.Cmd) {
 		m.selection = selectionState{}
 		return m, nil
 	}
-	_ = copyToClipboard(text)
+	_ = clipboard.Copy(text) // the terminal copy below covers a failure
 	n := utf8.RuneCountInString(text)
 	unit := "chars"
 	if n == 1 {
@@ -112,7 +114,7 @@ func (m Model) finishSelection() (Model, tea.Cmd) {
 	}
 	m.copyToastMsg = fmt.Sprintf("Copied %d %s to clipboard", n, unit)
 	m.copyToastUntil = time.Now().Add(2500 * time.Millisecond)
-	return m, tea.Tick(2500*time.Millisecond, func(time.Time) tea.Msg {
+	return m, tea.Batch(tea.SetClipboard(text), tea.Tick(2500*time.Millisecond, func(time.Time) tea.Msg {
 		return copyToastTimeoutMsg{}
-	})
+	}))
 }

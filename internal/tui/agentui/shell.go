@@ -30,6 +30,7 @@ type shell struct {
 	mode          sessionMode
 	system        string
 	toolDefs      []provider.ToolDef
+	shellWidget   bool // an accepted command goes to the shell prompt, not the clipboard
 	contextWindow int
 
 	// Settings

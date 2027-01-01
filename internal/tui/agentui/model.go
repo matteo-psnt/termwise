@@ -81,6 +81,7 @@ type modelConfig struct {
 	mode         sessionMode
 	system       string
 	toolDefs     []provider.ToolDef
+	shellWidget  bool
 
 	// Settings
 	llmJudge    bool
@@ -140,6 +141,7 @@ func newModel(cfg modelConfig) Model {
 		mode:             cfg.mode,
 		system:           cfg.system,
 		toolDefs:         cfg.toolDefs,
+		shellWidget:      cfg.shellWidget,
 		contextWindow:    contextWindow,
 		llmJudge:         cfg.llmJudge,
 		suggestions:      cfg.suggestions,

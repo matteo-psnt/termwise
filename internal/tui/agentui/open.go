@@ -52,38 +52,14 @@ type openProgramConfig struct {
 	initialPrompt string
 	sessionID     string
 	forceResume   bool
+	shellWidget   bool
 	programInput  *os.File
 	programOutput *os.File
 }
 
-// Open launches the agent TUI without an initial prompt.
+// Open launches the agent TUI, submitting initialPrompt unless it is empty, and
+// returns the command the user accepted, if any.
 func Open(
-	providerName string,
-	model fantasy.LanguageModel,
-	modelID string,
-	cfgPath string,
-	sessionID string,
-	forceResume bool,
-) error {
-	stdin, stdinPiped, err := readProgramStdin()
-	if err != nil {
-		return err
-	}
-	_, err = openProgram(openProgramConfig{
-		providerName: providerName,
-		model:        model,
-		modelID:      modelID,
-		cfgPath:      cfgPath,
-		stdin:        stdin,
-		stdinPiped:   stdinPiped,
-		sessionID:    sessionID,
-		forceResume:  forceResume,
-	})
-	return err
-}
-
-// OpenWithPrompt launches the agent TUI and submits an initial prompt.
-func OpenWithPrompt(
 	providerName string,
 	model fantasy.LanguageModel,
 	modelID string,
@@ -91,12 +67,12 @@ func OpenWithPrompt(
 	initialPrompt string,
 	sessionID string,
 	forceResume bool,
-) error {
+) (string, error) {
 	stdin, stdinPiped, err := readProgramStdin()
 	if err != nil {
-		return err
+		return "", err
 	}
-	_, err = openProgram(openProgramConfig{
+	return openProgram(openProgramConfig{
 		providerName:  providerName,
 		model:         model,
 		modelID:       modelID,
@@ -107,7 +83,6 @@ func OpenWithPrompt(
 		sessionID:     sessionID,
 		forceResume:   forceResume,
 	})
-	return err
 }
 
 // OpenExplain launches the agent TUI in explain mode. An empty initialPrompt
@@ -174,6 +149,7 @@ func OpenShellWidget(
 		initialDraft:  initialDraft,
 		sessionID:     sessionID,
 		forceResume:   forceResume,
+		shellWidget:   true,
 		programInput:  ttyRW,
 		programOutput: ttyRW,
 	})
@@ -284,6 +260,7 @@ func openProgram(cfg openProgramConfig) (string, error) {
 		mode:             cfg.mode,
 		system:           system,
 		toolDefs:         toolDefs,
+		shellWidget:      cfg.shellWidget,
 		llmJudge:         llmJudge,
 		suggestions:      suggestions,
 		effort:           effort,
