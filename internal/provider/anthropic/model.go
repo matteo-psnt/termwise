@@ -33,9 +33,21 @@ var thinkingBudgets = map[string]int64{
 	"high":   8192,
 }
 
+// A thinking block is only valid after the exact system prompt, tools and
+// messages that came before it, and newer models reject a request that replays
+// one after a change. Ours do change: old tool output is dropped to fit the
+// context window, and a resumed session gets today's system prompt. This asks
+// the API to leave such blocks out instead of failing the request.
+const thinkingBindingBeta = "thinking-binding-controls-2026-08-01"
+
+var dropStaleThinking = map[string]any{"thinking.block_binding.prefix_mismatch_behavior": "drop_block"}
+
 // newModel builds the fantasy language model for Anthropic.
 func newModel(cfg provider.Config) (fantasy.LanguageModel, error) {
-	opts := []fanthropic.Option{fanthropic.WithAPIKey(cfg.APIKey)}
+	opts := []fanthropic.Option{
+		fanthropic.WithAPIKey(cfg.APIKey),
+		fanthropic.WithHeaders(map[string]string{"anthropic-beta": thinkingBindingBeta}),
+	}
 	if cfg.BaseURL != "" {
 		opts = append(opts, fanthropic.WithBaseURL(cfg.BaseURL))
 	}
@@ -66,7 +78,7 @@ func options(modelID, effort string) provider.CallOptions {
 		return provider.CallOptions{
 			MaxOutputTokens: maxOutputThinking,
 			ProviderOptions: fantasy.ProviderOptions{
-				fanthropic.Name: &fanthropic.ProviderOptions{Effort: &e, ThinkingDisplay: &display},
+				fanthropic.Name: &fanthropic.ProviderOptions{Effort: &e, ThinkingDisplay: &display, ExtraBody: dropStaleThinking},
 			},
 		}
 	}
