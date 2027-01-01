@@ -12,6 +12,7 @@ type keybindingModel struct {
 	current    string // displayed before capture
 	captured   string
 	confirming bool
+	refused    string // why the last key pressed can't be used
 
 	result    string
 	done      bool
@@ -29,29 +30,19 @@ func (m keybindingModel) Update(msg tea.Msg) (keybindingModel, tea.Cmd) {
 	if !ok {
 		return m, nil
 	}
-	if m.confirming {
-		switch key.String() {
-		case "esc":
-			m.cancelled = true
-			m.done = true
-		case "enter":
-			m.result = m.captured
-			m.done = true
-		default:
-			if binding, ok := keybinding.KeyMsgToZsh(key.Key()); ok {
-				m.captured = binding
-			}
-		}
-		return m, nil
-	}
-	switch key.String() {
-	case "esc":
+	m.refused = ""
+	switch {
+	case key.String() == "esc":
 		m.cancelled = true
+		m.done = true
+	case key.String() == "enter" && m.confirming:
+		m.result = m.captured
 		m.done = true
 	default:
 		if binding, ok := keybinding.KeyMsgToZsh(key.Key()); ok {
 			m.captured = binding
-			m.confirming = true
+			m.refused = keybinding.Reserved(binding)
+			m.confirming = m.refused == ""
 		}
 	}
 	return m, nil
@@ -69,6 +60,9 @@ func (m keybindingModel) View() string {
 	} else {
 		p.Sub = "Now " + keybinding.Label(m.current)
 		p.Body = []string{s.Accent.Render("Press a key…")}
+		if m.refused != "" {
+			p.Body = append(p.Body, "", s.State(look.Failed, m.refused, ""))
+		}
 	}
 	return s.Panel(p, panelWidth)
 }
