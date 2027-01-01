@@ -154,6 +154,8 @@ func (m Model) dispatchSlashCommand(text string) (tea.Model, tea.Cmd) {
 	if cmd == nil {
 		return m.submitMessage(text)
 	}
+	m.userScrolled = false
+	m.vp.GotoBottom()
 	m.appendThreadEntries(UserEntry{Content: text})
 	return cmd.Run(m, parts[1:])
 }

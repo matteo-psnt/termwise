@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/matteo-psnt/termwise/internal/cliname"
 
@@ -209,7 +210,7 @@ func (m Model) Init() tea.Cmd {
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	newModel, cmd := m.updateInner(msg)
 	if mm, ok := newModel.(Model); ok {
-		newModel = mm.clampAnchor()
+		newModel = mm.fitViewport().clampAnchor()
 	}
 	return newModel, cmd
 }
@@ -247,6 +248,8 @@ func (m Model) updateInner(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case tea.KeyPressMsg:
 		return m.handleKey(msg)
+	case tea.PasteMsg:
+		return m.handlePaste(msg)
 	case tea.MouseMsg:
 		if handled, newM, cmd := m.handleMouseMsg(msg); handled {
 			return newM, cmd
@@ -356,17 +359,64 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 
-	// ? opens the help overlay unless the user is typing a message in idle.
-	if msg.String() == "?" {
-		typingInIdle := m.state == stateIdle && m.input.Value() != ""
-		if !typingInIdle {
-			m.showHelp = true
-			return m, nil
-		}
+	if msg.String() == "?" && !m.typing() {
+		m.showHelp = true
+		return m, nil
 	}
 
 	if md := modeFor(m.state); md != nil {
 		return md.handleKey(m, msg)
+	}
+	return m, nil
+}
+
+// typing reports whether a printable key is text rather than a command. The
+// prompt counts once something is in it: ? at an empty one asks for help.
+func (m Model) typing() bool {
+	switch m.state {
+	case stateIdle, stateThinking, stateJudging:
+		return m.input.Value() != ""
+	case stateCommandProposalEdit, stateHistSearch:
+		return true
+	case stateCommandProposal:
+		return m.proposal.telling
+	case stateAskPicker:
+		return m.pending.picker != nil && m.pending.picker.onOther()
+	case stateSlashPicker:
+		return m.slashPicker != nil && m.slashPicker.filterable
+	}
+	return false
+}
+
+// handlePaste puts pasted text in the field on screen. With none there it is
+// dropped: the prompt is hidden, and the text would turn up in it later.
+func (m Model) handlePaste(msg tea.PasteMsg) (tea.Model, tea.Cmd) {
+	if m.showHelp {
+		m.showHelp = false
+		return m, nil
+	}
+	// The fields other than the prompt are one line.
+	line := strings.Join(strings.FieldsFunc(msg.Content, unicode.IsControl), " ")
+	switch m.state {
+	case stateIdle, stateThinking, stateJudging, stateCommandProposalEdit:
+		m.cancelHistoryNav()
+		return m.updateInputAndResetCompletions(msg)
+	case stateHistSearch:
+		m.setHistQuery(m.histSearch.query + line)
+	case stateCommandProposal:
+		if m.proposal.telling {
+			m.proposal.reason += line
+		}
+	case stateAskPicker:
+		if p := m.pending.picker; p != nil {
+			p.typeAnswer(line)
+		}
+	case stateSlashPicker:
+		if p := m.slashPicker; p != nil && p.filterable {
+			before := p.focused()
+			p.typeFilter(line)
+			return m.previewFocused(before), nil
+		}
 	}
 	return m, nil
 }

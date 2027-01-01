@@ -4,16 +4,16 @@ import (
 	"os/exec"
 	"regexp"
 	"runtime"
+	"strings"
 
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 )
 
-// urlRegex matches bare http(s) URLs, stopping at whitespace, ANSI escapes,
-// or common boundary punctuation.
-var urlRegex = regexp.MustCompile(`https?://[^\s\x1b"'<>()\[\]]+`)
-
-// ansiEscape matches ANSI CSI sequences for stripping styling before column math.
-var ansiEscape = regexp.MustCompile(`\x1b\[[0-9;]*[a-zA-Z]`)
+// urlRegex matches bare http(s) URLs, stopping at whitespace or common
+// boundary punctuation. The last character can't be one that ends a sentence:
+// in "see https://example.com/a." the dot is not part of the URL.
+var urlRegex = regexp.MustCompile(`https?://[^\s"'<>()\[\]]*[^\s"'<>()\[\].,;:!?]`)
 
 // linkPosition describes one URL occurrence within rendered viewport content.
 type linkPosition struct {
@@ -26,26 +26,16 @@ type linkPosition struct {
 // findLinks scans the rendered content (joined with \n) and returns every
 // URL occurrence's location, indexed by content line and visible column.
 func findLinks(content string) []linkPosition {
-	if content == "" {
-		return nil
-	}
 	var out []linkPosition
-	lineIdx := 0
-	start := 0
-	for i := 0; i <= len(content); i++ {
-		if i == len(content) || content[i] == '\n' {
-			line := content[start:i]
-			plain := ansiEscape.ReplaceAllString(line, "")
-			for _, idx := range urlRegex.FindAllStringIndex(plain, -1) {
-				out = append(out, linkPosition{
-					URL:    plain[idx[0]:idx[1]],
-					Line:   lineIdx,
-					StartX: lipgloss.Width(plain[:idx[0]]),
-					EndX:   lipgloss.Width(plain[:idx[1]]),
-				})
-			}
-			lineIdx++
-			start = i + 1
+	for i, line := range strings.Split(content, "\n") {
+		plain := ansi.Strip(line)
+		for _, idx := range urlRegex.FindAllStringIndex(plain, -1) {
+			out = append(out, linkPosition{
+				URL:    plain[idx[0]:idx[1]],
+				Line:   i,
+				StartX: lipgloss.Width(plain[:idx[0]]),
+				EndX:   lipgloss.Width(plain[:idx[1]]),
+			})
 		}
 	}
 	return out

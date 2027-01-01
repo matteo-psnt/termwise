@@ -1,10 +1,11 @@
 package agentui
 
 import (
+	"regexp"
 	"strings"
-	"unicode/utf8"
 
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 )
 
 // selectionState tracks an in-progress or completed mouse text selection.
@@ -49,7 +50,7 @@ func applySelectionToView(view string, sel selectionState) string {
 			continue
 		}
 		colStart := 0
-		colEnd := lipgloss.Width(stripANSI(line))
+		colEnd := lipgloss.Width(line)
 		if i == a.line {
 			colStart = a.col
 		}
@@ -64,55 +65,17 @@ func applySelectionToView(view string, sel selectionState) string {
 	return strings.Join(lines, "\n")
 }
 
+// sgrEscape matches the escapes that set or reset text styling.
+var sgrEscape = regexp.MustCompile(`\x1b\[[0-9;:]*m`)
+
 // applyInverse wraps visible columns [colStart, colEnd) of `line` with
-// inverse-video, re-arming \x1b[7m after every escape so resets like \x1b[0m
+// inverse-video, re-arming it after every style change so resets like \x1b[0m
 // don't silently drop the attribute mid-selection.
 func applyInverse(line string, colStart, colEnd int) string {
-	var b strings.Builder
-	col := 0
-	inverted := false
-	for i := 0; i < len(line); {
-		if line[i] == '\x1b' {
-			end := i + 1
-			for end < len(line) && !isANSITerminator(line[end]) {
-				end++
-			}
-			if end < len(line) {
-				end++
-			}
-			b.WriteString(line[i:end])
-			if inverted {
-				b.WriteString("\x1b[7m")
-			}
-			i = end
-			continue
-		}
-		r, size := utf8.DecodeRuneInString(line[i:])
-		w := lipgloss.Width(string(r))
-		if !inverted && col >= colStart && col < colEnd {
-			b.WriteString("\x1b[7m")
-			inverted = true
-		}
-		if inverted && col >= colEnd {
-			b.WriteString("\x1b[27m")
-			inverted = false
-		}
-		b.WriteString(line[i : i+size])
-		col += w
-		i += size
-	}
-	if inverted {
-		b.WriteString("\x1b[27m")
-	}
-	return b.String()
-}
-
-func isANSITerminator(b byte) bool {
-	return (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z')
-}
-
-func stripANSI(s string) string {
-	return ansiEscape.ReplaceAllString(s, "")
+	sel := ansi.Cut(line, colStart, colEnd)
+	return ansi.Truncate(line, colStart, "") +
+		"\x1b[7m" + sgrEscape.ReplaceAllString(sel, "$0\x1b[7m") + "\x1b[27m" +
+		ansi.TruncateLeft(line, colEnd, "")
 }
 
 // extractSelection returns the plain (de-styled) text of the selection
@@ -125,9 +88,8 @@ func extractSelection(content string, sel selectionState) string {
 	lines := strings.Split(content, "\n")
 	var out []string
 	for i := a.line; i <= b.line && i < len(lines); i++ {
-		plain := stripANSI(lines[i])
 		colStart := 0
-		colEnd := lipgloss.Width(plain)
+		colEnd := lipgloss.Width(lines[i])
 		if i == a.line {
 			colStart = a.col
 		}
@@ -135,30 +97,7 @@ func extractSelection(content string, sel selectionState) string {
 			colEnd = b.col
 		}
 		// A row's padding (the band behind your messages) is not text.
-		out = append(out, strings.TrimRight(sliceByCol(plain, colStart, colEnd), " "))
+		out = append(out, strings.TrimRight(ansi.Strip(ansi.Cut(lines[i], colStart, colEnd)), " "))
 	}
 	return strings.Join(out, "\n")
-}
-
-// sliceByCol returns the substring of plain (already ANSI-free) that occupies
-// visible columns [colStart, colEnd).
-func sliceByCol(plain string, colStart, colEnd int) string {
-	if colStart >= colEnd {
-		return ""
-	}
-	var b strings.Builder
-	col := 0
-	for i := 0; i < len(plain); {
-		r, size := utf8.DecodeRuneInString(plain[i:])
-		w := lipgloss.Width(string(r))
-		if col >= colStart && col < colEnd {
-			b.WriteString(plain[i : i+size])
-		}
-		col += w
-		i += size
-		if col >= colEnd {
-			break
-		}
-	}
-	return b.String()
 }

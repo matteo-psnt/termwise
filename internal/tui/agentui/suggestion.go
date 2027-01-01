@@ -212,10 +212,11 @@ func sanitizeSuggestionText(text string, maxChars int) string {
 		return ""
 	}
 	text = strings.Join(strings.Fields(text), " ")
-	if len(text) <= maxChars {
+	runes := []rune(text)
+	if len(runes) <= maxChars {
 		return text
 	}
-	return strings.TrimSpace(text[:maxChars-3]) + "..."
+	return strings.TrimSpace(string(runes[:maxChars-3])) + "..."
 }
 
 func shouldFilterSuggestion(s string) bool {

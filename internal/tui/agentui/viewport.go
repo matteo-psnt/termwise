@@ -88,6 +88,22 @@ func (m Model) viewportDims() (width, height int) {
 	return innerW, innerH
 }
 
+// fitViewport sizes the thread to the rows the rest of the frame leaves it.
+// That changes with the state, and scrolling and link clicks count rows from
+// the thread's position, so it runs after every update.
+func (m Model) fitViewport() Model {
+	_, h := m.viewportDims()
+	if m.vp.Height() == h {
+		return m
+	}
+	m.vp.SetHeight(h)
+	if !m.userScrolled || m.vp.AtBottom() {
+		m.userScrolled = false
+		m.vp.GotoBottom()
+	}
+	return m
+}
+
 // refreshViewport re-renders the thread, updates viewport content, and
 // re-indexes URL positions for click-to-open handling.
 func (m *Model) refreshViewport() {

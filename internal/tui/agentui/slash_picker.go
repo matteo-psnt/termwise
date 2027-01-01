@@ -142,8 +142,7 @@ func (p slashPicker) Update(msg tea.KeyPressMsg) (slashPicker, pickResult) {
 			p.cursor = p.indexOf(p.current)
 		}
 	case p.filterable && msg.Text != "" && (msg.Mod == 0 || msg.Mod == tea.ModShift):
-		p.filter += msg.Text
-		p.cursor = 0
+		p.typeFilter(msg.Text)
 	default:
 		if d, ok := p.digitRow(k, n); ok {
 			if p.slider {
@@ -154,6 +153,12 @@ func (p slashPicker) Update(msg tea.KeyPressMsg) (slashPicker, pickResult) {
 		}
 	}
 	return p, pickResult{}
+}
+
+// typeFilter adds text to the filter and moves to its first match.
+func (p *slashPicker) typeFilter(text string) {
+	p.filter += text
+	p.cursor = 0
 }
 
 // digitRow reads k as a row number 1–9 among n rows, if that row is on

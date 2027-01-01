@@ -16,7 +16,7 @@ func testRenderer() Renderer { return newRenderer(true, theme.Get("nord"), 0) }
 
 // indentOf reports the leading-space count of a rendered line, ignoring colour.
 func indentOf(line string) int {
-	plain := stripANSI(line)
+	plain := ansi.Strip(line)
 	return len(plain) - len(strings.TrimLeft(plain, " "))
 }
 
@@ -43,7 +43,7 @@ func TestToolRows(t *testing.T) {
 		{"stopped", ToolEntry{Name: "bash", Detail: "sleep 9", Done: true, Stopped: true}, []string{"⏺ Bash(sleep 9)", "  ⎿  Interrupted"}},
 		{"loaded, no output", ToolEntry{Name: "read", Detail: "a.go", Done: true}, []string{"⏺ Read(a.go)"}},
 	} {
-		got := strings.Split(stripANSI(tc.e.render(r)), "\n")
+		got := strings.Split(ansi.Strip(tc.e.render(r)), "\n")
 		if strings.Join(got, "|") != strings.Join(tc.want, "|") {
 			t.Errorf("%s:\n got %q\nwant %q", tc.name, got, tc.want)
 		}
@@ -53,7 +53,7 @@ func TestToolRows(t *testing.T) {
 // A multi-line entry stays aligned under the text of its first line, not under
 // the sigil.
 func TestMultiLineEntriesHangFromTheSigil(t *testing.T) {
-	lines := strings.Split(stripANSI(testRenderer().RenderThread([]ThreadEntry{
+	lines := strings.Split(ansi.Strip(testRenderer().RenderThread([]ThreadEntry{
 		UserEntry{Content: "line one\nline two\nline three"},
 	}, nil)), "\n")
 	if len(lines) != 3 {
@@ -124,7 +124,7 @@ func TestParallelToolResultsLandUnderTheirCalls(t *testing.T) {
 func TestMarkdownHeadingsRenderWithoutLiteralHashes(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		r := newRenderer(dark, theme.Get("nord"), 0)
-		out := stripANSI(renderMarkdown("# One\n\n## Two\n\n### Three\n\nbody\n", r.glamour))
+		out := ansi.Strip(renderMarkdown("# One\n\n## Two\n\n### Three\n\nbody\n", r.glamour))
 		for _, bad := range []string{"## ", "### "} {
 			if strings.Contains(out, bad) {
 				t.Errorf("dark=%v: rendered markdown still contains %q:\n%s", dark, bad, out)
@@ -142,7 +142,7 @@ func TestLongProseWrapsToTheRenderWidth(t *testing.T) {
 
 	long := "Essentially it is a simple session manager that keeps track of " +
 		"logged-in users and automatically expires them after thirty minutes."
-	out := stripANSI(renderMarkdown(long, r.glamour))
+	out := ansi.Strip(renderMarkdown(long, r.glamour))
 
 	var longest int
 	for _, line := range strings.Split(out, "\n") {
@@ -163,7 +163,7 @@ func TestLongProseWrapsToTheRenderWidth(t *testing.T) {
 // A reply after tool work starts after a blank row, so a tool's last output
 // line doesn't read as part of the answer.
 func TestReplyAfterToolsIsSetApart(t *testing.T) {
-	out := stripANSI(testRenderer().RenderThread([]ThreadEntry{
+	out := ansi.Strip(testRenderer().RenderThread([]ThreadEntry{
 		ToolEntry{Name: "bash", Detail: "ls", Done: true, Output: "a"},
 		AssistantEntry{Content: "Done."},
 	}, nil))
@@ -187,7 +187,7 @@ func TestUserMessageWrapsOnABand(t *testing.T) {
 		if w := lipgloss.Width(l); w != 22 {
 			t.Errorf("band row %d is %d wide, want 22", i, w)
 		}
-		words = append(words, strings.Fields(strings.TrimPrefix(stripANSI(l), "› "))...)
+		words = append(words, strings.Fields(strings.TrimPrefix(ansi.Strip(l), "› "))...)
 	}
 	if strings.Join(words, " ") != long {
 		t.Errorf("wrapped text = %q", strings.Join(words, " "))
@@ -202,7 +202,7 @@ func TestUserMessageWrapsOnABand(t *testing.T) {
 	if bg := strings.LastIndex(before, "48;"); bg < 0 || strings.LastIndex(before, "\x1b[0m") > bg || strings.LastIndex(before, "\x1b[m") > bg {
 		t.Errorf("first row's text is off the band: %q", first)
 	}
-	out := stripANSI(r.RenderThread([]ThreadEntry{
+	out := ansi.Strip(r.RenderThread([]ThreadEntry{
 		AssistantEntry{Content: "hi"}, UserEntry{Content: "x"}, AssistantEntry{Content: "y"},
 	}, nil))
 	if !strings.Contains(out, "\n\n› x") || !strings.Contains(out, "x"+strings.Repeat(" ", 19)+"\n\n") {
@@ -300,7 +300,7 @@ func TestWrappedOutputCountsTowardTheCap(t *testing.T) {
 // A proposed command sits apart from the reply above it, as it does after
 // tool calls.
 func TestBlankRowBeforeAProposedCommand(t *testing.T) {
-	out := stripANSI(testRenderer().RenderThread([]ThreadEntry{
+	out := ansi.Strip(testRenderer().RenderThread([]ThreadEntry{
 		AssistantEntry{Content: "Here's a command to run the tests:"},
 		CommandEntry{Content: "go test ./..."},
 	}, nil))

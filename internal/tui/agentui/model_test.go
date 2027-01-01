@@ -170,6 +170,16 @@ func TestBuildSuggestionPromptIncludesOriginalRequestAndCommand(t *testing.T) {
 	}
 }
 
+// Text is cut between characters, never inside one.
+func TestSuggestionTextIsCutBetweenCharacters(t *testing.T) {
+	if got := sanitizeSuggestionText(strings.Repeat("é", 20), 10); got != strings.Repeat("é", 7)+"..." {
+		t.Errorf("got %q", got)
+	}
+	if want := strings.Repeat("é", 10); sanitizeSuggestionText(want, 10) != want {
+		t.Error("text within the limit was cut")
+	}
+}
+
 func TestShouldFilterSuggestion(t *testing.T) {
 	tests := []struct {
 		suggestion string

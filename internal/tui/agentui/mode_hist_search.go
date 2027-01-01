@@ -2,6 +2,7 @@ package agentui
 
 import (
 	"fmt"
+	"unicode/utf8"
 
 	tea "charm.land/bubbletea/v2"
 )
@@ -27,10 +28,8 @@ func (histSearchMode) handleKey(m Model, msg tea.KeyPressMsg) (tea.Model, tea.Cm
 	switch msg.Code {
 	case tea.KeyBackspace, tea.KeyDelete:
 		q := m.histSearch.query
-		if len(q) > 0 {
-			q = q[:len(q)-1]
-		}
-		m.setHistQuery(q)
+		_, size := utf8.DecodeLastRuneInString(q)
+		m.setHistQuery(q[:len(q)-size])
 	default:
 		// Printable character: extend the search query.
 		if msg.Text != "" {

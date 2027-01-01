@@ -6,8 +6,11 @@ import (
 	"github.com/matteo-psnt/termwise/internal/config"
 )
 
-// submitMessage shows the user's message and starts a turn with it.
+// submitMessage shows the user's message and starts a turn with it. Sending
+// one brings the thread back to the bottom; a queued prompt, which goes out on
+// its own later, leaves the reader where they are.
 func (m Model) submitMessage(text string) (tea.Model, tea.Cmd) {
+	m.userScrolled = false
 	return m.beginTurn(text)
 }
 
