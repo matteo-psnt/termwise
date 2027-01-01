@@ -52,6 +52,9 @@ func StatusError(resp *http.Response) error {
 	return fromStatus(resp.StatusCode, text, fmt.Errorf("HTTP %d: %s", resp.StatusCode, text))
 }
 
+// statusOverloaded is what Anthropic answers when it has no capacity.
+const statusOverloaded = 529
+
 func fromStatus(status int, text string, err error) *Error {
 	switch status {
 	case http.StatusUnauthorized, http.StatusForbidden:
@@ -60,12 +63,17 @@ func fromStatus(status int, text string, err error) *Error {
 		return NewError(ErrRateLimit, "Rate limited. Try again in a moment.", err)
 	case http.StatusRequestTimeout, http.StatusGatewayTimeout:
 		return NewError(ErrTimeout, "Request timed out.", err)
+	case http.StatusServiceUnavailable, statusOverloaded:
+		return NewError(ErrProvider, "The provider is overloaded. Try again in a moment.", err)
 	case http.StatusNotFound:
 		return NewError(ErrModelNotFound, "Model not found.", err)
 	case http.StatusBadRequest:
 		if strings.Contains(text, "too large") || strings.Contains(text, "too long") {
 			return NewError(ErrInputTooLarge, "Input too large for this model. Try piping less data.", err)
 		}
+	}
+	if status >= http.StatusInternalServerError {
+		return NewError(ErrProvider, fmt.Sprintf("The provider had a server error (HTTP %d). Try again in a moment.", status), err)
 	}
 	return NewError(ErrProvider, text, err)
 }

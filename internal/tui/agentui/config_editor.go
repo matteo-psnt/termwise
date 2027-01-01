@@ -34,6 +34,11 @@ type configEditor struct {
 	original    string
 }
 
+// capturingKey reports whether the next key is the one to bind, not a command.
+func (m Model) capturingKey() bool {
+	return m.configEditor != nil && m.configEditor.phase == configPhaseCapture
+}
+
 // configChooserOptions builds the chooser rows from the canonical config.Settings
 // registry. Each row uses the setting's resolved value as Detail so the user
 // sees the current state at a glance.
@@ -88,19 +93,30 @@ func applyConfigValue(m Model, def config.SettingDef, val string) Model {
 	return m
 }
 
-// persistConfigValue writes a setting value to disk using the canonical
-// SettingDef.Set hook. Reads the latest on-disk config first so we don't clobber
-// concurrent edits from outside the TUI.
-func (m Model) persistConfigValue(def config.SettingDef, val string) {
+// saveConfig applies change to the config on disk, read again first so edits
+// made outside the TUI survive. A failure is shown in the thread and reported
+// as false: the change is then in effect for this session only.
+func (m *Model) saveConfig(change func(*config.FileConfig)) bool {
 	if m.cfgPath == "" {
-		return
+		return true
 	}
 	cfg, exists, err := config.LoadConfig(m.cfgPath)
-	if err != nil || !exists {
-		return
+	if err == nil {
+		if !exists {
+			// Running on an API key from the environment: a file holding only
+			// this setting would hide that provider at the next start.
+			cfg, _ = config.ZeroConfigDefaults()
+		}
+		if cfg.Providers == nil {
+			cfg.Providers = map[string]config.ProviderConfig{}
+		}
+		change(&cfg)
+		err = config.SaveConfig(m.cfgPath, cfg)
 	}
-	def.Set(&cfg, val)
-	_ = config.SaveConfig(m.cfgPath, cfg)
+	if err != nil {
+		m.appendThreadEntries(ErrorEntry{Content: "Set for this session only: " + err.Error()})
+	}
+	return err == nil
 }
 
 // openConfigEditor loads the current config snapshot, builds the chooser, and

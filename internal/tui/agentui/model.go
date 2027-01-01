@@ -345,7 +345,7 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		m.clearShellCommand()
 		return m.quit()
 	}
-	if m.closeKey != "" {
+	if m.closeKey != "" && !m.capturingKey() {
 		if zsh, ok := keybinding.KeyMsgToZsh(msg.Key()); ok && zsh == m.closeKey {
 			m.clearShellCommand()
 			return m.quit()
@@ -384,6 +384,8 @@ func (m Model) typing() bool {
 		return m.pending.picker != nil && m.pending.picker.onOther()
 	case stateSlashPicker:
 		return m.slashPicker != nil && m.slashPicker.filterable
+	case stateConfigEditor:
+		return m.capturingKey()
 	}
 	return false
 }
@@ -493,28 +495,28 @@ func (m *Model) applyModel(providerName, modelID string) error {
 	m.providerName = providerName
 	m.modelID = modelID
 	m.effort = pc.Effort
-	m.contextWindow = 32_000
-	if md, ok := catalog.Lookup(providerName, modelID); ok && md.ContextWindow > 0 {
-		m.contextWindow = md.ContextWindow
-	}
+	m.contextWindow = contextWindowFor(providerName, modelID)
 	return nil
+}
+
+// contextWindowFor returns a model's context window, or a cautious guess for
+// one the catalog does not know.
+func contextWindowFor(providerName, modelID string) int {
+	if md, ok := catalog.Lookup(providerName, modelID); ok && md.ContextWindow > 0 {
+		return md.ContextWindow
+	}
+	return 32_000
 }
 
 // persistActiveModel writes the currently active provider+model to the config
 // file as the selected provider and that provider's default model.
 func (m *Model) persistActiveModel() {
-	if m.cfgPath == "" {
-		return
-	}
-	cfg, exists, err := config.LoadConfig(m.cfgPath)
-	if err != nil || !exists {
-		return
-	}
-	pc := cfg.Providers[m.providerName]
-	pc.Model = m.modelID
-	cfg.Providers[m.providerName] = pc
-	cfg.SelectedProvider = m.providerName
-	_ = config.SaveConfig(m.cfgPath, cfg)
+	m.saveConfig(func(cfg *config.FileConfig) {
+		pc := cfg.Providers[m.providerName]
+		pc.Model = m.modelID
+		cfg.Providers[m.providerName] = pc
+		cfg.SelectedProvider = m.providerName
+	})
 }
 
 // applyTheme rebuilds the renderer with the given theme name.

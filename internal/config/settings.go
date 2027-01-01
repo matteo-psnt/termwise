@@ -184,20 +184,26 @@ const DefaultEffort = "medium"
 // configured effort outside it is a typo, and startup warns about it.
 var KnownEffortLevels = []string{"low", "medium", "high", "xhigh", "max"}
 
+// AcceptedEffort returns the effort levels a model takes, or none when it
+// cannot think.
+func AcceptedEffort(provider, modelID string) []string {
+	md, ok := catalog.Lookup(provider, modelID)
+	switch {
+	case !ok || !md.CanThink():
+		return nil
+	case len(md.EffortLevels) == 0:
+		return EffortLevels // turned into a thinking budget
+	}
+	return md.EffortLevels
+}
+
 // EffectiveEffort returns the effort to send for a model on a given provider:
 // the configured value when the model accepts it, the nearest lower level it
 // does accept, else DefaultEffort, or empty for models that cannot think. A typo or a level this model does not
 // take never reaches the API, where it would fail the request. The provider
 // turns it into an effort level or, for models without levels, a budget.
 func EffectiveEffort(provider, modelID, configured string) string {
-	md, ok := catalog.Lookup(provider, modelID)
-	if !ok || !md.CanThink() {
-		return ""
-	}
-	accepted := md.EffortLevels
-	if len(accepted) == 0 {
-		accepted = EffortLevels // turned into a thinking budget
-	}
+	accepted := AcceptedEffort(provider, modelID)
 	if slices.Contains(accepted, configured) {
 		return configured
 	}

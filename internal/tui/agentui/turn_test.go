@@ -202,3 +202,11 @@ func TestModelPickerUsesTheAccountsModels(t *testing.T) {
 		t.Errorf("options = %+v", opts)
 	}
 }
+
+func TestRetriedReplyIsNotShownTwice(t *testing.T) {
+	m := applyAll(newEventTestModel(t),
+		agent.TextDelta{Text: "The answer"}, agent.Retrying{}, agent.TextDelta{Text: "The answer is 4."})
+	if e, _ := m.thread[len(m.thread)-1].(AssistantEntry); e.Content != "The answer is 4." {
+		t.Errorf("reply = %q", e.Content)
+	}
+}

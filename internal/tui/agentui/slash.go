@@ -194,10 +194,9 @@ func runTheme(m Model, args []string) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	m = previewTheme(m, name)
-	if def, ok := config.FindSetting("theme"); ok {
-		m.persistConfigValue(def, name)
+	if m.saveConfig(func(cfg *config.FileConfig) { cfg.Settings.Theme = name }) {
+		m.appendThreadEntries(SystemEntry{Content: "Theme set to " + name + "."})
 	}
-	m.appendThreadEntries(SystemEntry{Content: "Theme set to " + name + "."})
 	m.refreshViewport()
 	return m, nil
 }
@@ -213,8 +212,8 @@ func previewTheme(m Model, value string) Model {
 
 // --- /effort ---------------------------------------------------------------
 
-func effortArgOptions(_ Model) []string {
-	return []string{"low", "medium", "high"}
+func effortArgOptions(m Model) []string {
+	return config.AcceptedEffort(m.providerName, m.modelID)
 }
 
 func runEffort(m Model, args []string) (tea.Model, tea.Cmd) {
@@ -227,28 +226,26 @@ func runEffort(m Model, args []string) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	if len(args) == 0 {
-		p := newSlashPicker("/effort", "Effort", m.modelShortName(), simpleOptions(effortArgOptions(m)), cmp.Or(m.effort, config.DefaultEffort))
+		p := newSlashPicker("/effort", "Effort", m.modelShortName(), simpleOptions(effortArgOptions(m)), m.effectiveEffort())
 		p.slider = true
 		p.session = true
 		return m.openSlashPicker(p)
 	}
-	level := normalizeEffortInput(args[0])
-	if level == "" {
-		m.appendThreadEntries(ErrorEntry{Content: "Unknown effort level '" + args[0] + "' — valid: low, med, high"})
+	level := normalizeEffort(args[0])
+	if valid := effortArgOptions(m); !slices.Contains(valid, level) {
+		m.appendThreadEntries(ErrorEntry{Content: "Unknown effort level '" + args[0] + "' — valid: " + strings.Join(valid, ", ")})
 		m.refreshViewport()
 		return m, nil
 	}
 	m = previewEffort(m, level)
-	if m.cfgPath != "" {
-		cfg, exists, err := config.LoadConfig(m.cfgPath)
-		if err == nil && exists {
-			pc := cfg.Providers[m.providerName]
-			pc.Effort = m.effort
-			cfg.Providers[m.providerName] = pc
-			_ = config.SaveConfig(m.cfgPath, cfg)
-		}
+	saved := m.saveConfig(func(cfg *config.FileConfig) {
+		pc := cfg.Providers[m.providerName]
+		pc.Effort = m.effort
+		cfg.Providers[m.providerName] = pc
+	})
+	if saved {
+		m.appendThreadEntries(SystemEntry{Content: "Effort set to " + level + "."})
 	}
-	m.appendThreadEntries(SystemEntry{Content: "Effort set to " + level + "."})
 	m.refreshViewport()
 	return m, nil
 }
@@ -262,31 +259,23 @@ func sessionEffort(m Model, value string) (tea.Model, tea.Cmd) {
 }
 
 // previewEffort applies an effort level in memory only. Called by the picker
-// on cursor move, and again with the prior value on cancel to revert. An empty
-// or unrecognized value is treated as the default (stored as "").
+// on cursor move, and again with the prior value to revert. The default is
+// stored as "".
 func previewEffort(m Model, value string) Model {
-	if md, ok := catalog.Lookup(m.providerName, m.modelID); !ok || !md.CanThink() {
-		return m
+	m.effort = value
+	if value == config.DefaultEffort {
+		m.effort = ""
 	}
-	level := normalizeEffortInput(value)
-	stored := level
-	if level == config.DefaultEffort {
-		stored = ""
-	}
-	m.effort = stored
 	return m
 }
 
-func normalizeEffortInput(s string) string {
-	switch strings.ToLower(s) {
-	case "low":
-		return "low"
-	case "med", "medium":
+// normalizeEffort also takes "med", as the header abbreviates it.
+func normalizeEffort(s string) string {
+	s = strings.ToLower(s)
+	if s == "med" {
 		return "medium"
-	case "high":
-		return "high"
 	}
-	return ""
+	return s
 }
 
 // --- /model ----------------------------------------------------------------
@@ -489,16 +478,9 @@ func previewModel(m Model, value string) Model {
 	if !ok || providerName == "" || modelID == "" {
 		return m
 	}
-	md, ok := catalog.Lookup(providerName, modelID)
-	if !ok {
-		return m
-	}
 	m.providerName = providerName
 	m.modelID = modelID
-	m.contextWindow = 32_000
-	if md.ContextWindow > 0 {
-		m.contextWindow = md.ContextWindow
-	}
+	m.contextWindow = contextWindowFor(providerName, modelID)
 	return m
 }
 

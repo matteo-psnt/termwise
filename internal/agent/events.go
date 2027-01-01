@@ -64,6 +64,10 @@ type Usage struct {
 	ContextTokens                        int
 }
 
+// Retrying reports that a model response broke off and is being asked for
+// again: text since the last tool call will be sent once more.
+type Retrying struct{}
+
 // Done ends a successful run. Text is the reply from the final step;
 // Proposal is set when the run ended on a proposed command.
 type Done struct {
@@ -86,5 +90,6 @@ func (NeedsApproval) isEvent() {}
 func (Ask) isEvent()           {}
 func (Proposal) isEvent()      {}
 func (Usage) isEvent()         {}
+func (Retrying) isEvent()      {}
 func (Done) isEvent()          {}
 func (Failed) isEvent()        {}

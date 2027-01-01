@@ -520,3 +520,18 @@ func TestRunReportsAReplyThatDidNotFinish(t *testing.T) {
 		})
 	}
 }
+
+func TestRunSaysWhenAReplyIsRetried(t *testing.T) {
+	m := agenttest.New(
+		agenttest.Step{Err: &fantasy.ProviderError{StatusCode: 529, Message: "overloaded", ResponseHeaders: map[string]string{"retry-after-ms": "1"}}},
+		agenttest.Step{Text: "hello"},
+	)
+	s := newTestSession(m, tools.HeadlessDefs)
+	evs := collect(t, s.Run(context.Background(), "hi"), nil, nil)
+	if _, ok := evs[0].(Retrying); !ok {
+		t.Errorf("first event = %#v", evs[0])
+	}
+	if d, ok := lastEvent(t, evs).(Done); !ok || d.Text != "hello" {
+		t.Errorf("last event = %#v", lastEvent(t, evs))
+	}
+}
