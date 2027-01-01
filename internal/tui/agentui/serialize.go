@@ -2,10 +2,15 @@ package agentui
 
 import "github.com/matteo-psnt/termwise/internal/history"
 
-// serializeThread converts a []ThreadEntry to []history.SerializedEntry.
+// serializeThread converts a []ThreadEntry to []history.SerializedEntry. System
+// entries are left out: /help output or a config warning is about the run that
+// showed it, not part of the conversation.
 func serializeThread(entries []ThreadEntry) []history.SerializedEntry {
 	out := make([]history.SerializedEntry, 0, len(entries))
 	for _, e := range entries {
+		if _, ok := e.(SystemEntry); ok {
+			continue
+		}
 		out = append(out, serializeEntry(e))
 	}
 	return out

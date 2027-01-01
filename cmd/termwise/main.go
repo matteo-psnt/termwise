@@ -116,7 +116,7 @@ func newRootCmd() *cobra.Command {
 	// shell-widget stays root-local — it has no meaning anywhere else.
 	root.PersistentFlags().String("session-id", "", "")
 	root.PersistentFlags().Lookup("session-id").Hidden = true
-	root.PersistentFlags().Bool("resume", false, "Resume the most recent session for this terminal")
+	root.PersistentFlags().Bool("resume", false, "Resume this terminal's last session, or the latest from any terminal if it has none")
 	root.Flags().Bool("shell-widget", false, "")
 	root.Flags().Lookup("shell-widget").Hidden = true
 

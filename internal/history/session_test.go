@@ -167,3 +167,62 @@ func TestSessionSaveLeavesOnlyTheSessionFile(t *testing.T) {
 		t.Errorf("session file mode = %o, want 600", perm)
 	}
 }
+
+// saveAged saves a session as if it had been saved age ago.
+func saveAged(t *testing.T, store *SessionStore, id string, age time.Duration) {
+	t.Helper()
+	if err := store.Save(Session{ID: id}); err != nil {
+		t.Fatal(err)
+	}
+	at := time.Now().Add(-age)
+	if err := os.Chtimes(store.filePath(id), at, at); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSessionLatestIsTheNewestOfItsMode(t *testing.T) {
+	store := NewSessionStore(t.TempDir())
+	for _, explain := range []bool{false, true} {
+		if s, ok := store.Latest(explain); ok {
+			t.Errorf("Latest(%v) with nothing saved = %q", explain, s.ID)
+		}
+	}
+
+	saveAged(t, store, "1", 3*time.Hour)
+	saveAged(t, store, "2", 2*time.Hour)
+	saveAged(t, store, "3", 4*time.Hour)
+	if s, ok := store.Latest(true); ok {
+		t.Errorf("Latest(explain) with only agent sessions = %q", s.ID)
+	}
+
+	saveAged(t, store, "4"+ExplainSuffix, time.Hour)
+	saveAged(t, store, "5"+ExplainSuffix, 5*time.Hour)
+	if s, ok := store.Latest(false); !ok || s.ID != "2" {
+		t.Errorf("Latest(agent) = %q, %v; want 2", s.ID, ok)
+	}
+	if s, ok := store.Latest(true); !ok || s.ID != "4"+ExplainSuffix {
+		t.Errorf("Latest(explain) = %q, %v; want 4%s", s.ID, ok, ExplainSuffix)
+	}
+}
+
+func TestSessionLatestSkipsUnusableFiles(t *testing.T) {
+	store := NewSessionStore(t.TempDir())
+	saveAged(t, store, "good", time.Hour)
+	for name, content := range map[string]string{
+		filepath.Base(store.filePath("corrupt")): `{"id":"corrupt","messages":[{"role":`,
+		"empty.json":                             ``,
+		"not-session.json":                       `{}`,
+		// A save that never got as far as its rename.
+		"x.json.123.tmp": `{"id":"unfinished"}`,
+	} {
+		if err := os.WriteFile(filepath.Join(store.dir, name), []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Mkdir(filepath.Join(store.dir, "dir.json"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if s, ok := store.Latest(false); !ok || s.ID != "good" {
+		t.Errorf("Latest = %q, %v; want good", s.ID, ok)
+	}
+}
