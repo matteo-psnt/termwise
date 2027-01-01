@@ -127,7 +127,7 @@ if [[ ${BASH_VERSINFO[0]} -ge 4 ]]; then
     # Remove any previous _termwise_widget binding before applying the configured one.
     while IFS= read -r _tw_key; do
         bind -r "$_tw_key"
-    done < <(bind -X 2>/dev/null | awk '/_termwise_widget/{gsub(/^"|": .*/, ""); print}')
+    done < <(bind -X 2>/dev/null | awk '/_termwise_widget/{gsub(/^"|":? .*/, ""); print}')
     unset _tw_key
     bind -x %s
 fi

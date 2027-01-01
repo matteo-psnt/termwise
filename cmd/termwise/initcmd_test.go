@@ -130,7 +130,8 @@ func TestChangingTheKeyRemovesTheOldBinding(t *testing.T) {
 		if got == "old\n" {
 			t.Skip("the widget is not bound before bash 4")
 		}
-		if want := "\"\\C-g\": \"_termwise_widget\"\n"; got != want {
+		// bash 5.3 lists the key without the colon.
+		if want := "\"\\C-g\" \"_termwise_widget\"\n"; strings.ReplaceAll(got, `": `, `" `) != want {
 			t.Errorf("got %q, want %q", got, want)
 		}
 	})
