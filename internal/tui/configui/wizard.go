@@ -459,10 +459,10 @@ func (m *wizardModel) saveConfig() {
 // ---------------------------------------------------------------------------
 
 func (m wizardModel) View() tea.View {
-	return page(m.renderInner(), m.width)
+	return page(m.renderInner, m.width)
 }
 
-func (m wizardModel) renderInner() string {
+func (m wizardModel) renderInner(w int) string {
 	s := m.styles.look
 	var p look.Panel
 	switch m.step {
@@ -490,7 +490,7 @@ func (m wizardModel) renderInner() string {
 		if m.authMethod == "keychain" && envVarDetected(m.provider) {
 			p.Body = []string{s.State(look.OK, "Found "+config.DefaultEnvVar(m.provider), ""), ""}
 		}
-		p.Body = append(p.Body, s.Field(m.enterLabel, m.input.View(), true, look.Inner(panelWidth))...)
+		p.Body = append(p.Body, s.Field(m.enterLabel, m.input.View(), true, look.Inner(w))...)
 		p.Hints = []string{"enter", "check and save"}
 		if m.usesDetectedEnv() {
 			p.Hints = []string{"enter", "use " + config.DefaultEnvVar(m.provider)}
@@ -526,8 +526,8 @@ func (m wizardModel) renderInner() string {
 
 	case wizErr:
 		p.Title, p.Danger = "Couldn't connect", true
-		p.Body = []string{ansi.Wrap(m.errMsg, look.Inner(panelWidth), "")}
+		p.Body = []string{ansi.Wrap(m.errMsg, look.Inner(w), "")}
 		p.Hints = []string{"esc", "go back"}
 	}
-	return s.Panel(p, panelWidth)
+	return s.Panel(p, w)
 }

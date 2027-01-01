@@ -48,7 +48,7 @@ func (m keybindingModel) Update(msg tea.Msg) (keybindingModel, tea.Cmd) {
 	return m, nil
 }
 
-func (m keybindingModel) View() string {
+func (m keybindingModel) View(w int) string {
 	s := m.styles.look
 	p := look.Panel{Title: "Shell keybinding"}
 	if m.confirming {
@@ -64,5 +64,5 @@ func (m keybindingModel) View() string {
 			p.Body = append(p.Body, "", s.State(look.Failed, m.refused, ""))
 		}
 	}
-	return s.Panel(p, panelWidth)
+	return s.Panel(p, w)
 }

@@ -102,14 +102,14 @@ func (m modelPickerModel) Update(msg tea.Msg) (modelPickerModel, tea.Cmd) {
 	return m, nil
 }
 
-func (m modelPickerModel) View() string {
+func (m modelPickerModel) View(w int) string {
 	s := m.styles.look
 	p := look.Panel{Title: "Model", Sub: providerDisplay(m.provider)}
 	switch {
 	case m.loading && len(m.models) == 0:
 		p.Body = []string{s.State(look.Busy, "Fetching models…", m.spin.View())}
 	case m.err != "":
-		p.Body = []string{s.State(look.Failed, ansi.Wrap(m.err, look.Inner(panelWidth)-2, ""), "")}
+		p.Body = []string{s.State(look.Failed, ansi.Wrap(m.err, look.Inner(w)-2, ""), "")}
 	default:
 		from, to := look.Window(m.cursor, len(m.models), listRows)
 		items := make([]look.Item, 0, to-from)
@@ -118,7 +118,7 @@ func (m modelPickerModel) View() string {
 		}
 		p.Body = s.List(items, m.cursor-from, from, len(m.models))
 	}
-	return s.Panel(p, panelWidth)
+	return s.Panel(p, w)
 }
 
 // providerDisplay is a provider's display name, or its id when unknown.

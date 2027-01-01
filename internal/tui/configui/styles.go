@@ -2,10 +2,8 @@ package configui
 
 import (
 	"strconv"
-	"strings"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/charmbracelet/x/ansi"
 
 	"github.com/matteo-psnt/termwise/internal/theme"
 	"github.com/matteo-psnt/termwise/internal/tui/look"
@@ -20,20 +18,13 @@ func newStylesForTheme(hasDarkBg bool, themeName string) configStyles {
 	return configStyles{look: look.New(hasDarkBg, theme.Get(themeName))}
 }
 
-// panelWidth is the width panels are laid out for; page cuts them to the
-// terminal.
-const panelWidth = look.MaxWidth + 4
-
-// page shows content full screen at the top left, the way the chat's
-// pickers sit under the conversation.
-func page(content string, width int) tea.View {
-	lines := strings.Split("\n"+content, "\n")
-	if width > 0 {
-		for i, l := range lines {
-			lines[i] = ansi.Truncate(l, width, "…")
-		}
+// page shows a screen, drawn by render for the terminal's width, full screen
+// at the top left, the way the chat's pickers sit under the conversation.
+func page(render func(w int) string, width int) tea.View {
+	if width == 0 { // not reported yet
+		width = look.MaxWidth
 	}
-	v := tea.NewView(strings.Join(lines, "\n"))
+	v := tea.NewView("\n" + render(width))
 	v.AltScreen = true
 	return v
 }

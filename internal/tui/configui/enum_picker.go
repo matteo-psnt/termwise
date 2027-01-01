@@ -62,11 +62,11 @@ func (m enumPickerModel) Update(msg tea.Msg) (enumPickerModel, tea.Cmd) {
 	return m, nil
 }
 
-func (m enumPickerModel) View() string {
+func (m enumPickerModel) View(w int) string {
 	s := m.styles.look
 	items := make([]look.Item, len(m.options))
 	for i, opt := range m.options {
 		items[i] = look.Item{Title: opt, Current: opt == m.current}
 	}
-	return s.Panel(look.Panel{Title: m.label, Body: s.List(items, m.cursor, 0, len(items))}, panelWidth)
+	return s.Panel(look.Panel{Title: m.label, Body: s.List(items, m.cursor, 0, len(items))}, w)
 }
