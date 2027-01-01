@@ -29,27 +29,34 @@ func validateFindCommand(e *ruleEngine, cmd parsedCommand) string {
 		case "-delete", "-ok", "-okdir", "-execdir":
 			return "find's " + cmd.Args[i] + " action requires approval"
 		case "-exec":
-			end := -1
-			for j := i + 1; j < len(cmd.Args); j++ {
-				if cmd.Args[j] == ";" || cmd.Args[j] == `\;` || cmd.Args[j] == "+" {
-					end = j
-					break
-				}
-			}
-			if end == -1 || end == i+1 {
+			words := findExecWords(cmd.Args[i+1:])
+			if len(words) == 0 {
 				return "find -exec without a command and terminator requires approval"
 			}
-			nested, ok := parsedCommandFromTokens(cmd.Args[i+1 : end])
-			if !ok {
-				return "find -exec without a command requires approval"
-			}
+			nested := parsedCommandFromTokens(words)
 			if reason := e.builtinReason(nested); reason != "" {
 				return "find -exec: " + reason
 			}
-			i = end
+			// {} stands for paths known only when find runs, and + passes many.
+			if strings.Contains(strings.Join(words, " "), "{}") && !e.argumentProof(nested.Name) {
+				return "find -exec passes " + nested.Name + " paths found at run time, which it could take as a flag or an output file"
+			}
+			i += len(words) + 1
 		}
 	}
 	return ""
+}
+
+// findExecWords returns the command in the words after -exec, up to what find
+// ends it at: a ";", or a "+" straight after "{}". Any other "+" is one of the
+// command's own arguments. It returns nil when nothing ends the command.
+func findExecWords(args []string) []string {
+	for i, arg := range args {
+		if arg == ";" || (arg == "+" && i > 0 && args[i-1] == "{}") {
+			return args[:i]
+		}
+	}
+	return nil
 }
 
 func validateGoCommand(e *ruleEngine, cmd parsedCommand) string {
@@ -109,8 +116,6 @@ func validateSysctlCommand(_ *ruleEngine, cmd parsedCommand) string {
 //   - Combined short flags (e.g. -rn10) are rejected: getopt combining semantics
 //     are ambiguous in terms of which flags consume values.
 //   - Unknown flags are rejected rather than assumed safe.
-//
-//nolint:gocyclo // xargs flag-parsing state machine; complexity is intrinsic to flag semantics
 func validateXargsCommand(e *ruleEngine, cmd parsedCommand) string {
 	i := 0
 	for i < len(cmd.Args) {
@@ -131,10 +136,7 @@ func validateXargsCommand(e *ruleEngine, cmd parsedCommand) string {
 			return "xargs -a reads its arguments from a file, which requires approval"
 		}
 
-		// --replace[=replstr] and deprecated -i[replstr]: the replacement string
-		// is optional and always inline — both forms consume exactly one token.
-		if tok == "--replace" || strings.HasPrefix(tok, "--replace=") ||
-			tok == "-i" || (len(tok) > 2 && tok[0] == '-' && tok[1] == 'i' && tok[2] != '-') {
+		if isXargsOptionalValueFlag(tok) {
 			i++
 			continue
 		}
@@ -197,10 +199,7 @@ func validateXargsCommand(e *ruleEngine, cmd parsedCommand) string {
 		return ""
 	}
 
-	nested, ok := parsedCommandFromTokens(cmd.Args[i:])
-	if !ok {
-		return "xargs without a command to run requires approval"
-	}
+	nested := parsedCommandFromTokens(cmd.Args[i:])
 	if reason := e.builtinReason(nested); reason != "" {
 		return "xargs runs a command that needs approval: " + reason
 	}
@@ -236,9 +235,9 @@ func (e *ruleEngine) argumentProof(name string) bool {
 func isXargsShortValueFlag(flag string) bool {
 	switch flag {
 	case "-d", // --delimiter
-		"-E",       // end-of-file string
-		"-I",       // replacement string (see also -i handled separately)
-		"-L", "-l", // --max-lines
+		"-E", // end-of-file string
+		"-I", // replacement string (see also -i handled separately)
+		"-L", // --max-lines
 		"-n", // --max-args
 		"-P", // --max-procs
 		"-s": // --max-chars
@@ -252,14 +251,24 @@ func isXargsShortValueFlag(flag string) bool {
 func isXargsLongValueFlag(flag string) bool {
 	switch flag {
 	case "--delimiter",
-		"--eof",
-		"--max-lines",
 		"--max-args",
 		"--max-procs",
 		"--max-chars":
 		return true
 	}
 	return false
+}
+
+// isXargsOptionalValueFlag reports whether tok is a flag whose value may be
+// left out, and so is only ever attached: -l cat runs cat, where -L cat would
+// take it as the number of lines.
+func isXargsOptionalValueFlag(tok string) bool {
+	name, _, _ := strings.Cut(tok, "=")
+	switch name {
+	case "--replace", "--max-lines", "--eof":
+		return true
+	}
+	return strings.HasPrefix(tok, "-i") || strings.HasPrefix(tok, "-l")
 }
 
 // isXargsStandaloneFlag reports whether the flag takes no value.

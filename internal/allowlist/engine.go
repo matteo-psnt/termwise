@@ -136,6 +136,9 @@ func (e *ruleEngine) builtinReason(cmd parsedCommand) string {
 			continue
 		}
 		reason := e.ruleReason(rule, cmd)
+		if reason == "" && cmd.Globs && !e.argumentProof(cmd.Name) {
+			reason = "an unquoted * ? or [ could match a file named like one of " + cmd.Name + "'s flags"
+		}
 		if reason == "" {
 			return ""
 		}
